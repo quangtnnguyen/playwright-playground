@@ -3,3 +3,12 @@ build
 coverage
 package.json
 package-lock.json
+
+# Spec Kit scaffolding (managed and refreshed by the Specify CLI).
+# The project constitution stays formatted and checked.
+.specify/*
+!.specify/memory/
+.specify/memory/*
+!.specify/memory/constitution.md
+.github/skills/speckit-*/
+.claude/skills/speckit-*/
