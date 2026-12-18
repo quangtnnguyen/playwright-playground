@@ -26,11 +26,11 @@ The approach is native Playwright (1.66 installed; the design needs ≥ 1.64) on
 - generated projects with dependency-only setup projects (`testProject.default: false`);
 - `filteredProjects` validation in `globalSetup`;
 - `testProject.default: false` for the seed and platform projects;
-- a detached, shared simulator container, started on demand by a bounded setup bootstrap;
+- a detached, shared simulator with a credential-filtering gateway, started on demand by a bounded setup bootstrap;
 - tags with per-project `grep`;
 - a custom summary reporter alongside the JSON and JUnit reporters.
 
-The provider simulator is **WireMock 3.13.3 in Docker**, driven from TypeScript through **wiremock-captain**. It is shared by all workers on its own HTTPS port `9443` and reuses `fis-local`'s trusted development certificate. Research: [research.md](./research.md) Parts C–D.
+The provider simulator is **WireMock 3.13.3 in Docker**, driven from TypeScript through **wiremock-captain**. A Node gateway authenticates mock token requests before they reach WireMock and exposes the admin API only on loopback. It is shared by all workers on its own HTTPS port `9443` and reuses `fis-local`'s trusted development certificate. Research: [research.md](./research.md) Parts C–D.
 
 ## Technical Context
 
@@ -40,7 +40,7 @@ The provider simulator is **WireMock 3.13.3 in Docker**, driven from TypeScript 
 
 - Existing: `@playwright/test` ^1.60 (1.66.0 installed; the plan relies on ≥ 1.64 for `FullConfig.filteredProjects` and `testProject.default`), `dotenv`, `cross-env`, `prettier` 3.8.3.
 - New: `wiremock-captain` ^4.1.3 (devDependency, MIT).
-- Docker images: `wiremock/wiremock:3.13.3`, plus `alpine/openssl:3.5.10` (one-time certificate conversion). Both are pinned (constitution, Stack).
+- Docker images: `wiremock/wiremock:3.13.3`, `node:24.21.0-alpine` (simulator gateway), and `alpine/openssl:3.5.10` (one-time certificate conversion). All are pinned (constitution, Stack).
 - Raise the `@playwright/test` floor to `^1.64.0` so the native features are guaranteed.
 
 **Storage**: No database owned by the suite. Run artifacts live in files:
@@ -48,11 +48,12 @@ The provider simulator is **WireMock 3.13.3 in Docker**, driven from TypeScript 
 - `.test-runs/<runId>/resources.ndjson` (tracker: `created` and `cleaned` events);
 - `db-cleanup-scripts/<env>/<product>/<yyyy-mm-dd>-<runId>.js` (mongosh);
 - `test-results/<runId>/` (`outputDir`, plus `summary.json`, `results.json`, `junit.xml`) and `playwright-report/<runId>/`. Each run has its own folders, because Playwright clears `outputDir` on start;
-- `.auth/<env>/*.json` (UI role sessions);
+- `.auth/<env>/<runId>/*.json` (UI role sessions);
+- `.seed-state/local/tmis-origins.json` (non-secret, guarded endpoint-origin recovery state);
 - `simulator/certs/tmis-sim.p12`;
 - `.baseline/` (local SC-001 parity results, never committed).
 
-All except the cleanup scripts are gitignored. The seed step keeps no state file: repointing is reversible by origin swap (`fis-local`'s `mongo-repoint`, which backs up first), and `seed:restore` removes the integrator the seed step created.
+All except the cleanup scripts are gitignored. The seed step backs up before scoped TMIS updates and records prior origins for later guarded restoration. It refuses to guess when recovery state is absent or incomplete, and removes only the integrator the seed step created.
 
 **Testing**:
 
@@ -94,11 +95,11 @@ All Technical Context unknowns are resolved in [research.md Part D](./research.m
 
 _GATE: Must pass before Phase 0 research. Re-check after Phase 1 design._
 
-The project is governed by constitution **v2.0.0** (`.specify/memory/constitution.md`, commit `2914bbd`). That amendment, required by FR-033, was planned here as task 0 and has landed.
+The table below records the design-time check against constitution **v2.0.0** (`.specify/memory/constitution.md`, commit `2914bbd`). The project now uses v3.0.0. Its amendment and local MongoDB exception still require review; outstanding implementation and validation tasks mean the current merge gate is **pending**, not passed.
 
 | Rule (v2.0.0)                                        | Status  | Notes                                                                                                                                                                                                                                                                                                                                                                                                    |
 | ---------------------------------------------------- | ------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **I.** Live services, organized by product and layer | ✅ Pass | Tests live in `tests/<product>/{api,ui}` and `tests/cross-product/<flow>`. Only the external TMIS provider is simulated, by `simulator/`; no CoolKid product is mocked (FR-019). Products and environments are registered in `products/registry.ts` and `config/environments/`. The suite never starts `fis-local`: the seed step's repoint uses `docker compose run --no-deps`.                         |
+| **I.** Live services, organized by product and layer | ✅ Pass | Tests live in `tests/<product>/{api,ui}` and `tests/cross-product/<flow>`. Only the external TMIS provider is simulated, by `simulator/`; no CoolKid product is mocked (FR-019). Products and environments are registered in `products/registry.ts` and `config/environments/`. The suite never starts `fis-local`: the seed step's backup uses `docker compose run --no-deps`.                          |
 | **II.** Plan-first, traceable test cases             | ✅ Pass | `<suite>.plan.md` sits next to every spec (FR-031), and infrastructure projects are exempt. `TC-x.y` titles and the required tags are enforced by the `tags-and-plans` self-check.                                                                                                                                                                                                                       |
 | **III.** Isolation and data hygiene                  | ✅ Pass | `uid(product)` and `syntheticVin()` keep data unique. Environment prerequisites are declared in `relationships/map.ts` and verified by preflight; only the seed step writes them. Every creation is tracked, and cleanup scripts are per run and per product. The seed step's integrator is removed by `seed:restore`.                                                                                   |
 | **IV.** Typed, reusable product layers               | ✅ Pass | Aliases `@config`, `@shared/*`, `@products/*`, `@simulator/*`, `@relationships/*`. Typed clients live in `products/<product>/api/`, throw on non-2xx, and refuse to run when data changes are disallowed.                                                                                                                                                                                                |
@@ -107,9 +108,9 @@ The project is governed by constitution **v2.0.0** (`.specify/memory/constitutio
 | **Security and environment constraints**             | ✅ Pass | Per-identity client credentials, including the read-only `uap-config-reader` that the 403 cases use. 401/403 cases run on real-sign-in surfaces and are skipped only on `local` bypass surfaces. Secrets, sessions, and keystores are gitignored. New variables go into `.env.example` and `config/` in the same change. Docker images are pinned (`wiremock/wiremock:3.13.3`, `alpine/openssl:3.5.10`). |
 | **Development workflow and quality gates**           | ✅ Pass | `npx tsc --noEmit`, `npx prettier --check` on changed files, `npm run test:platform`, plan sync, and relationship-README sync. `retries` and `maxFailures` are unchanged.                                                                                                                                                                                                                                |
 
-**Gate result (pre-research)**: PASS. There are no deviations to justify.
+**Historical gate result (pre-research)**: PASS against v2.0.0. This does not close the current v3.0.0 review.
 
-**Re-check (post-design)**: PASS. The design adds `wiremock-captain` as its only new npm dependency (research R12) and mocks no CoolKid product. Typed clients remain the only setup path.
+**Historical re-check (post-design)**: PASS against v2.0.0. The design adds `wiremock-captain` as its only new npm dependency (research R12) and mocks no CoolKid product. The later scoped local MongoDB exception is recorded below.
 
 ## Project Structure
 
@@ -139,7 +140,7 @@ specs/001-coolkid-test-platform/
 ```text
 playwright.config.ts              # builds projects from products/registry × config/environments; applies selection;
                                   # reporters (list, html, json, junit, summary); per-run outputDir/report folders
-global-setup.ts                   # validates selected products via config.filteredProjects; refuses invalid env/bypass
+global-setup.ts                   # validates selected projects and starts the run-scoped in-memory token broker
 global-teardown.ts                # per-run, per-product cleanup scripts from the partitioned tracker
 .env.example                      # TEST_ENV, surface overrides, identities, simulator, FIS_LOCAL_DIR; legacy URL keys listed as refused
 config/
@@ -157,7 +158,7 @@ products/
 ├── transformer/
 │   ├── product.ts
 │   ├── api/                      # moved from utils/api-requests/transformer/*
-│   └── cleanup.ts                # transformers collection (prefix from env, local: xtrans)
+│   └── cleanup.ts                # transformers collection (prefix from env, local: xtrans-)
 ├── contracts-routing/
 │   ├── product.ts
 │   ├── api/                      # cancellations.requests.ts/.types.ts, local-admin.requests.ts (/__local/config, /__local/logs)
@@ -165,7 +166,8 @@ products/
 └── express-recoveries/
     └── product.ts                # surfaces declared; unavailable in local
 shared/
-├── auth/token-manager.ts         # client-credentials cache per identity (json | form body)
+├── auth/token-manager.ts         # worker and run-scoped client-credentials cache (json | form body)
+├── auth/token-broker.ts          # authenticated loopback broker shared by workers; no token files
 ├── auth/identities.ts            # resolveIdentity(), requireIdentity()
 ├── auth/auth-mode.ts             # requireRealAuth(surfaceId) → skip "real sign-in disabled" on bypass
 ├── http/contexts.ts              # APIRequestContext per surface (+ X-Correlation-ID when given)
@@ -182,7 +184,8 @@ shared/
     ├── annotations.ts            # skip and blocked annotation categories; annotateAndSkip(), skipInEnvironment()
     └── summary-reporter.ts       # grouped counts, blocked/bypass/not-available lists, summary.json, exit policy
 simulator/
-├── compose.yaml                  # WireMock 3.13.3: 127.0.0.1:9080 (admin/HTTP), 9443 (HTTPS, PKCS12)
+├── compose.yaml                  # WireMock + gateway: 127.0.0.1:9080 (admin/HTTP), 9443 (HTTPS, PKCS12)
+├── gateway.cjs                   # in-memory mock authentication and sanitized forwarding
 ├── certs/                        # gitignored: tmis-sim.p12
 ├── provider-simulator.ts         # adapter: wiremock-captain + checked admin REST (find/remove/import)
 └── tmis/
@@ -227,11 +230,11 @@ tests/
 ### Key design flows
 
 1. **Run start**:
-    - `playwright.config.ts` resolves `TEST_ENV` (default `local`) and generates `TEST_RUN_ID` once in the runner process; workers reuse it from `process.env`. It then builds the projects deterministically from environment variables and applies the selection variables. It prints nothing.
-    - `global-setup.ts` validates the `metadata.requires` of `config.filteredProjects` and their dependencies. It refuses legacy URL keys, non-loopback addresses in `local`, and bypass outside `local`. It stops the run before any test if anything is wrong, and the message names the project, product, and setting.
-2. **Per product**: `<product>-preflight` (dependency-only) checks each available surface's health. On failure, that product's projects and any dependent flows are not dispatched. The summary marks the inventoried tests **blocked by preflight: `<surface>` unreachable at `<url>`**, and other products continue.
+    - `playwright.config.ts` resolves `TEST_ENV` (default `local`) and atomically reserves `TEST_RUN_ID` once in the runner process, avoiding active reservations and existing reports, sessions, and cleanup scripts; workers reuse it from `process.env`. Empty reservations are released on exit. It then builds the projects deterministically from environment variables and applies the selection variables. It prints nothing.
+    - `global-setup.ts` validates the `metadata.requires` of `config.filteredProjects` and their dependencies. It refuses legacy URL keys, non-loopback addresses in `local`, and bypass outside `local`. It stops the run before any test if anything is wrong, and the message names the project, product, and setting. It then starts a capability-protected loopback broker that shares in-memory tokens across workers for this run.
+2. **Per product**: `<product>-preflight` (dependency-only) checks available surfaces in the selected layers and declared flow prerequisites. On failure, that product's projects and any dependent flows are not dispatched. The summary marks the inventoried tests **blocked by preflight: `<surface>` unreachable at `<url>`**, and other products continue.
 3. **Per test**:
-    - `requireIdentity(id)` skips with a "missing identity" reason.
+    - `requireIdentity(id)` skips with a "missing identity" reason; real-auth authentication and authorization cases use `{ authCase: true }` to report a missing identity as blocked instead.
     - `requireRealAuth(surface)` skips with "real sign-in disabled" on bypass surfaces.
     - `skipInEnvironment(envs, reason)` skips a test that does not apply to the selected environment, with category `not-available` (spec edge case "Environment-specific features").
     - Typed `create*` helpers refuse to run if the environment disallows data changes, and they always record a `created` event. Typed `delete*` helpers record `cleaned`.
@@ -244,18 +247,20 @@ tests/
 
 ### Known limitations and risks
 
-| Item                                                                                                         | Impact                                                                                                                                       | Handling                                                                                                        |
-| ------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
-| The `fis-local` proxy reloads configuration only on restart (in-memory MassTransit)                          | The migrated `delete-provider` section 8 (proxy routing rejection) can get its 404 for the wrong reason, because new routes are never loaded | Migrated unchanged (FR-003); flagged in its `.plan.md`. A positive routing control is a follow-up.              |
-| The proxy image on `docker-stack` lacks fix `a2a9a32c`                                                       | Header-derived TMIS fields arrive empty                                                                                                      | Stubs match on the body VIN only; tests do not assert those headers                                             |
-| The correlation header name at the provider hop is unconfirmed (`X-Correlation-ID` vs `x-upstream-trace-id`) | The hop assertion could target the wrong header                                                                                              | Pinned on the first implementation run and recorded in the flow plan (research R10)                             |
-| The simulator HTTPS port binds all interfaces, and the WireMock admin API is also served on it               | Reachable from the LAN while running                                                                                                         | Local only, mock data only, `sim:down` when idle; admin authentication is required before any shared deployment |
-| `filteredProjects` ignores `--grep` and path filters                                                         | Validation can require settings for products whose tests are filtered out by grep                                                            | Documented; use `TEST_PRODUCTS` or `--project` to scope                                                         |
-| `cr-api` replays one Auth0 token                                                                             | A permission change needs `docker compose restart cr-api`                                                                                    | Documented in the quickstart troubleshooting                                                                    |
+| Item                                                                                                         | Impact                                                                                                                                       | Handling                                                                                                                             |
+| ------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| The `fis-local` proxy reloads configuration only on restart (in-memory MassTransit)                          | The migrated `delete-provider` section 8 (proxy routing rejection) can get its 404 for the wrong reason, because new routes are never loaded | Migrated unchanged (FR-003); flagged in its `.plan.md`. A positive routing control is a follow-up.                                   |
+| The proxy image on `docker-stack` lacks fix `a2a9a32c`                                                       | Header-derived TMIS fields arrive empty                                                                                                      | Stubs match on the body VIN only; tests do not assert those headers                                                                  |
+| The correlation header name at the provider hop is unconfirmed (`X-Correlation-ID` vs `x-upstream-trace-id`) | The hop assertion could target the wrong header                                                                                              | Pinned on the first implementation run and recorded in the flow plan (research R10)                                                  |
+| The simulator HTTPS port binds all interfaces                                                                | The mock provider is reachable from the LAN while running                                                                                    | The gateway rejects admin routes on HTTPS; the admin listener is loopback-only. Use mock data only and stop the simulator when idle. |
+| `filteredProjects` ignores `--grep` and path filters                                                         | Validation can require settings for products whose tests are filtered out by grep                                                            | Documented; use `TEST_PRODUCTS` or `--project` to scope                                                                              |
+| `cr-api` replays one Auth0 token                                                                             | A permission change needs `docker compose restart cr-api`                                                                                    | Documented in the quickstart troubleshooting                                                                                         |
 
 ## Complexity Tracking
 
-> No deviations from constitution v2.0.0. The rows below record the v1.0.0 deviations that motivated the v2.0.0 amendment, and are kept as history.
+> The rows below record the v1.0.0 deviations that motivated the v2.0.0 amendment, and are kept as history.
+
+**Implementation exception requiring governance review:** the live UAP configuration API has no integrator DELETE endpoint (verified by Swagger and a 405 response). The user approved targeted MongoDB cleanup for seed restore. The planned broad repoint tool also matched non-TMIS endpoints, so P4 uses a guarded TMIS-only update after a backup. Constitution v3.0.0 permits this narrow local-only exception; the amendment and implementation still require review before merge.
 
 | Violation                                                                  | Why Needed                                                                                            | Simpler Alternative Rejected Because                                                                                                               |
 | -------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |

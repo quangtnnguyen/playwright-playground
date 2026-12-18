@@ -22,10 +22,12 @@ Playwright clears `outputDir` when a run starts, so every artifact path includes
 ## Skip and blocked annotations (written by helpers)
 
 Every non-test skip MUST go through a helper that pushes an annotation **before** calling `test.skip(true, reason)`:
+Real-auth cases with a missing required identity instead record a `blocked` annotation and fail without calling `test.skip`.
 
 | Helper                                                                       | Annotation `type`  | Reason format                                                                        |
 | ---------------------------------------------------------------------------- | ------------------ | ------------------------------------------------------------------------------------ |
 | `requireIdentity(id)`                                                        | `missing-identity` | `missing identity <product>/<identity>: set <VARS>`                                  |
+| `requireIdentity(id, { authCase: true })`                                    | `blocked`          | `blocked by prerequisite: missing identity <product>/<identity>: set <VARS>`         |
 | `requireRealAuth(surfaceId)`                                                 | `bypass`           | `real sign-in disabled: <surface> runs in bypass mode in <env>`                      |
 | `markBlocked(reason)` (flow preflight, `requireSimulator`, `liveRouteProbe`) | `blocked`          | `blocked by <product\|prerequisite P<n>\|provider-simulator>: <detail>`              |
 | `skipStubMode()`                                                             | `stub-mode`        | `Contracts Routing in stub mode (STUB_RESPONSE): enable CR_CANCELLATION_MODE=flow`   |
@@ -116,6 +118,7 @@ Counting rules:
 - A test counts once, by its final result.
 - `flaky` means it passed on retry.
 - `blocked` and `notRun` are excluded from `skipped`.
+- Bypass notices include surfaces used by executed product or flow tests, including real-auth cases skipped because the surface is in bypass mode. Setup and platform tests do not add bypass notices.
 
 ## Console format (end of run)
 

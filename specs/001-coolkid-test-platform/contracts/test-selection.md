@@ -17,6 +17,8 @@
 
 Project `metadata`: `{ product?: string; layer: 'api' | 'ui' | 'cross-product' | 'setup' | 'platform'; requires: string[] }`. The summary reporter groups by `product` and `layer`, and `global-setup.ts` validates `requires` ([environment-config.md](./environment-config.md#validation-in-global-setupts-before-any-test)).
 
+Preflight projects include only available surfaces in selected product layers and declared flow prerequisites; an unselected UI surface does not block an API-only selection. Eligible flow IDs also constrain the cross-product project's `grep`, even when no product filter is supplied.
+
 In `local` this release, the generated projects are:
 
 - `uap-standard-proxy-{preflight,api}`
@@ -59,17 +61,17 @@ Rules:
 
 ## npm scripts
 
-| Script                  | Command                                                                                                |
-| ----------------------- | ------------------------------------------------------------------------------------------------------ |
-| `test`                  | `playwright test --pass-with-no-tests`                                                                 |
-| `test:smoke`            | `cross-env TEST_PURPOSE=smoke playwright test --pass-with-no-tests`                                    |
-| `test:flows`            | `playwright test --project=cross-product --pass-with-no-tests`                                         |
-| `test:platform`         | `playwright test --project=platform`                                                                   |
-| `seed` / `seed:restore` | `playwright test --project=seed` / `cross-env SEED_MODE=restore playwright test --project=seed`        |
-| `sim:certs`             | `node scripts/sim-certs.mjs`                                                                           |
-| `sim:up` / `sim:down`   | `docker compose -f simulator/compose.yaml up -d --wait` / `... down`                                   |
-| `relationships:doc`     | `cross-env RELATIONSHIPS_DOC=write playwright test --project=platform -g "relationship map document"`  |
-| `report`                | `node scripts/open-latest-report.mjs` (runs `playwright show-report playwright-report/<newest runId>`) |
+| Script                  | Command                                                                                                        |
+| ----------------------- | -------------------------------------------------------------------------------------------------------------- |
+| `test`                  | `playwright test --pass-with-no-tests`                                                                         |
+| `test:smoke`            | `cross-env TEST_PURPOSE=smoke playwright test --pass-with-no-tests`                                            |
+| `test:flows`            | `playwright test --project=cross-product --pass-with-no-tests`                                                 |
+| `test:platform`         | `playwright test --project=platform`                                                                           |
+| `seed` / `seed:restore` | `playwright test --project=seed` / `cross-env SEED_MODE=restore playwright test --project=seed`                |
+| `sim:certs`             | `node scripts/sim-certs.mjs`                                                                                   |
+| `sim:up` / `sim:down`   | `node scripts/sim-compose.mjs up` / `node scripts/sim-compose.mjs down` (loads `.env` before invoking Compose) |
+| `relationships:doc`     | `cross-env RELATIONSHIPS_DOC=write playwright test --project=platform -g "relationship map document"`          |
+| `report`                | `node scripts/open-latest-report.mjs` (runs `playwright show-report playwright-report/<newest runId>`)         |
 
 Ad-hoc examples:
 

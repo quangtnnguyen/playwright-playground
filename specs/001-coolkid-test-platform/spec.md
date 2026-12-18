@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-17
 
-**Status**: Planned
+**Status**: Incomplete
 
 **Input**: User description: "I want to restructure the current project. The new purpose is to expand beyond UAP Proxy testing to include all projects within the Fandisentinel\CoolKid directory. The new structure should encompass both API testing and UI testing. These projects are interconnected; for example, contracts-routing can call uap-proxy, so the new project must effectively manage these relationships. Research existing open-source projects on GitHub for planning and implementation. Compare their approaches, architecture, licenses, and trade-offs. Choose the most suitable solution for the current project instead of reinventing the wheel."
 
@@ -48,7 +48,7 @@ A QA engineer opens the test repository and finds tests organized first by CoolK
 
 ### User Story 2 - One-switch environment selection with per-product identities (Priority: P1)
 
-A QA engineer selects a target environment once, and every product resolves its own addresses for that environment. In the first release this is the local environment `fis-local`; dev and uat are added later without restructuring. Each product authenticates with its own credentials and permissions. When one product's credentials are missing, the engineer gets a clear skip reason for that product only, and other products still run. A configuration mistake stops the run before any test executes.
+A QA engineer selects a target environment once, and every product resolves its own addresses for that environment. In the first release this is the local environment `fis-local`; dev and uat are added later without restructuring. Each product authenticates with its own credentials and permissions. When credentials are missing, dependent tests report a clear skip or, for real-auth authorization cases, a blocker; other products still run. A configuration mistake stops the run before any test executes.
 
 **Why this priority**: The four products use different addresses, identity providers, and permissions. Without per-product configuration, the suite either cannot run or silently runs less than intended. That defect already exists today, where tests skip without credentials.
 
@@ -62,7 +62,7 @@ A QA engineer selects a target environment once, and every product resolves its 
 
 1. **Given** the environment "local" (`fis-local`) is selected, **When** the suite runs, **Then** every selected product uses its `fis-local` addresses with no per-product manual edits.
 2. **Given** a contributor running UAP Standard Proxy outside `fis-local` (for example, from an IDE for debugging) while the other products stay in `fis-local`, **When** they override only that product's address, **Then** only that product is redirected.
-3. **Given** the credentials for one product are absent, **When** the suite runs, **Then** that product's authenticated tests are reported as skipped with a reason that names the product and the missing identity, and the run summary shows the skip count for each product.
+3. **Given** the credentials for one product are absent, **When** the suite runs, **Then** dependent authenticated tests are reported as skipped with a reason naming the product and identity, except real-auth authorization cases, which are reported as blocked. The run summary shows the counts for each product.
 4. **Given** a selected product is missing a required setting, **When** a run starts, **Then** the run stops before executing any test and names the missing setting and product.
 5. **Given** an environment that does not allow data-changing tests (production by default), **When** a run would include data-changing tests, **Then** the run is refused.
 
@@ -160,7 +160,7 @@ A team lead runs a fast smoke check across all products after refreshing the `fi
 
 - **FR-001**: The repository MUST organize tests by product (Express Recoveries, UAP Standard Proxy, Transformer, Contracts Routing) and within each product by layer (API, UI). Flows that span products MUST live in a separate area.
 - **FR-002**: Adding a product MUST require only registering it (name, surfaces, environments, identities, relationships) and adding its tests. Existing product suites MUST NOT require changes.
-- **FR-003**: All existing UAP Standard Proxy test cases (four suites) MUST be migrated with unchanged case identifiers, test plans, and behavior. Their outcomes against the same environment MUST match the outcomes before migration. The repository has no Transformer test cases yet, only a Transformer typed client, which moves with its product. One exception: the three `TC-1.3` cases (403 when the token lacks `write:configs`) were always skipped before, because only an all-permissions client existed. They now run with the read-only identity `uap-config-reader`, and are skipped as a missing identity when it is not configured (constitution, Security).
+- **FR-003**: All existing UAP Standard Proxy test cases (four suites) MUST be migrated with unchanged case identifiers, test plans, and behavior. Their outcomes against the same environment MUST match the outcomes before migration. The repository has no Transformer test cases yet, only a Transformer typed client, which moves with its product. One exception: the three `TC-1.3` cases (403 when the token lacks `write:configs`) were always skipped before, because only an all-permissions client existed. They now run with the read-only identity `uap-config-reader`, and are blocked as a missing prerequisite when it is not configured on a real-auth surface (constitution, Security).
 - **FR-004**: Cross-product capabilities MUST be shared, not duplicated per product. These include environment configuration, identity handling, assertions, resource tracking, and reporting. Product-specific capabilities MUST live with their product, including API clients, UI page models, and test-data builders.
 - **FR-005**: Every test MUST be classifiable by product, layer (API, UI, cross-product), and purpose (smoke, regression). Contributors MUST be able to run any combination of these, such as "UI for Express Recoveries", "all smoke", "API across all products", or "cross-product only".
 
@@ -180,7 +180,7 @@ A team lead runs a fast smoke check across all products after refreshing the `fi
 
 - **FR-010**: Each product surface MUST have independently configured machine credentials with the permissions it needs, such as the Transformer's read and write permissions or Contracts Routing's cancellation permission. Credentials MUST NOT be shared implicitly across products.
 - **FR-011**: UI tests MUST support role-based test users per product and MUST sign in once per role per run, reusing that session across tests. Examples are Express Recoveries lender staff and administrator, and the UAP Standard Proxy configuration administrator. On a surface that runs with a sign-in bypass in the target environment, UI tests MUST use the bypass instead of signing in.
-- **FR-012**: When the identity for a product or role is absent, the dependent tests MUST be skipped with a reason that names the product and role. The run summary MUST report skip counts for each product.
+- **FR-012**: When the identity for a product or role is absent, dependent tests MUST be skipped with a reason that names the product and role, except real-auth authentication and authorization cases, which MUST be reported as blocked rather than skipped. The run summary MUST report skip counts for each product.
 - **FR-012a**: The authentication mode of each surface (real or bypass) MUST be declared per environment. Bypass mode MUST be permitted only in the local environment; if it is declared for any other environment, the run MUST be refused.
     - Tests that verify authentication or authorization MUST be skipped with the reason "real sign-in disabled" on surfaces running in bypass mode. This includes sign-in, role restrictions, and unauthenticated or unauthorized rejections.
     - The run summary MUST list every surface that ran in bypass mode.
@@ -273,7 +273,7 @@ A team lead runs a fast smoke check across all products after refreshing the `fi
 
 ### Measurable Outcomes
 
-- **SC-001**: After the restructure, 100% of the existing test cases keep their identifiers and plans and give identical outcomes against the same environment as before.
+- **SC-001**: After the restructure, 100% of the existing test cases keep their identifiers and plans and give identical outcomes against the same environment as before, except the three authorization cases described in FR-003.
 - **SC-002**: Contributors can run any single product and layer selection, the smoke subset, the cross-product subset, or an impact selection with one command. Each selection contains 0 tests from outside its scope, verified by listing the selected tests.
 - **SC-003**: Switching all products to another environment requires changing exactly 1 setting and 0 test or helper files.
 - **SC-004**: A contributor new to the repository can add and run a new passing API test for any covered product, following only the contributor guide, within 2 hours.

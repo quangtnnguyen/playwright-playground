@@ -2,26 +2,11 @@
 
 ## What this repo is
 
-- Playwright **API tests** (TypeScript) for the `fis-common-standard-proxy` config-management API, its proxy runtime, and the `fis-common-transformer` service. Tests hit a live .NET/MongoDB backend and create real resources.
-- **No browser/UI tests yet.** `tests/ui/` is an empty placeholder and Playwright browser tooling is intentionally disabled for the main agent (`opencode.json` → `tools: { "playwright*": false }`). The `playwright-test-*` subagents exist for UI authoring but are not used in normal API work. Constitution v2.0.0 permits UI tests; they arrive with the restructure below.
+Playwright TypeScript API, UI, and cross-product test infrastructure for CoolKid products. Current suites exercise UAP, Transformer, and Contracts Routing; no UI surface is available in `local`. Tests can create persistent resources in `fis-local`.
 
-## Governance: constitution v2.0.0 (migration in progress)
+## Governance
 
-- `.specify/memory/constitution.md` v2.0.0 governs this repo. It covers:
-    - multi-product API, UI, and cross-product tests;
-    - per-identity credentials;
-    - test plans next to their specs (`<suite>.plan.md`);
-    - declared product relationships.
-
-    Where it conflicts with this file, it wins.
-
-- The multi-product restructure is planned in `specs/001-coolkid-test-platform/` and **not yet implemented**. Until it lands, the layout, aliases, auth, and commands below describe the current code and still apply.
-- Specs awaiting migration (plans still in `specs/`): `delete-provider`, `delete-provider-api-endpoint`, `delete-mapper-config`, `delete-mapper-config-snapshot`. Migration changes for each:
-    - move it to `tests/uap-standard-proxy/api/config-management/`, with its plan as `<suite>.plan.md`;
-    - switch to the new aliases;
-    - replace `hasToken()` with `requireIdentity()`;
-    - add the `@uap-standard-proxy @api @regression` tags;
-    - track raw creates with `trackResource()`.
+`.specify/memory/constitution.md` v3.0.0 governs this repository and takes precedence over this guide. Its local-only MongoDB seed exception and the amendment itself need review before merge; see the feature plan.
 
 ## Before start planning/implementation
 
@@ -29,56 +14,96 @@ For unfamiliar or complex features, research existing open-source projects on Gi
 
 ## Commands
 
-- `npm test` — run all specs against `BASE_URL` from `.env`.
-- `npm run test:dev` — force `BASE_URL=http://localhost:5000`.
-- `npm run report` — open the last HTML report.
-- Single file / case: `npx playwright test <path>.spec.ts -g "TC-3.1"`.
-- Typecheck (no npm script): `npx tsc --noEmit`.
-- Format (no npm script): `npx prettier --write .` — 4-space indent, no semicolons, single quotes, es5 trailing commas (`.prettierrc`).
-- No lint step. There is no committed CI workflow; CI behavior is driven by the `CI` env var (`playwright.config.ts`: retries=1, workers=2, otherwise serial).
+- `npm test` — run default projects and their preflights.
+- `npm run test:platform` — run offline platform self-checks.
+- `npm run test:smoke` / `npm run test:flows` — run smoke or cross-product tests.
+- `npm run seed` / `npm run seed:restore` — prepare or restore flow prerequisites.
+- `npm run sim:certs`, `npm run sim:up`, `npm run sim:down` — prepare and manage the provider simulator.
+- `npm run report` — open the newest per-run HTML report.
+- `npx playwright test --project=uap-standard-proxy-api -g "TC-3.1"` — run a case.
+- `npx tsc --noEmit` — typecheck.
+- `npx prettier --check <changed files>` — check formatting (4 spaces, single quotes, no semicolons).
 
-## Path aliases (easy to get wrong)
+CI uses one retry and two workers when `CI` is set. No separate lint step is configured.
 
-From `tsconfig.json` `paths` — there is **no `helpers/` directory**; `@helpers/*` maps to `utils/*`. Use aliases in specs, not relative paths:
+## Layout and aliases
 
-- `@fixtures` → `fixtures/index.ts`
-- `@helpers/config`, `@helpers/auth.helper`, `@helpers/assertions.helper`, `@helpers/resource-tracker` → `utils/*`
-- `@helpers/api-requests` → `utils/api-requests/index.ts` (typed API-client barrel)
+- `tests/<product>/<layer>/` contains suites and adjacent `<suite>.plan.md` files.
+- `tests/_setup/` contains preflights; `tests/_platform/` contains offline self-checks.
+- `products/registry.ts` registers product descriptors, surfaces, identities, and cleanup strategies.
+- `config/` contains environment bindings and project generation; `shared/` contains cross-product infrastructure.
+- `@fixtures` → `fixtures/index.ts`; `@config` and `@config/*` → `config/`; `@shared/*` → `shared/`; `@products/*` → `products/`; `@simulator/*` → `simulator/`; `@relationships/*` → `relationships/`.
 
-## README.md is stale — do not trust it
+## Authentication and fixtures
 
-`README.md` describes a layout and auth model that no longer exist (`tests/fixtures/`, `tests/helpers/`, `health.spec.ts`, relative imports, a static `TEST_TOKEN`). Trust the code. Real layout: specs under `tests/api/uap/...`, helpers in `utils/`, fixtures in `fixtures/`, API clients in `utils/api-requests/`, test plans in `specs/`.
+- `shared/auth/token-manager.ts` caches OAuth client-credentials tokens per identity and worker. A run-scoped, memory-only broker shares each issuance across workers; independent runs acquire their own tokens. `AUTH0_TOKEN_URL` must be the full token endpoint ending in `/oauth/token`; `AUTH_URL` is its legacy fallback.
+- Use the shared authentication helpers instead of requesting tokens per test. Failed acquisitions are throttled for 30 seconds; repeated independent runs can still consume issuer quota.
+- The UAP config and Transformer admin identities accept their product-specific client credentials, with `AUTH_CLIENT_ID` / `AUTH_CLIENT_SECRET` as declared fallbacks. `uap-config-reader` has no fallback and is required for real-auth 403 cases.
+- Surface contexts reject undeclared identities. The UAP runtime explicitly permits config-admin only for the two migrated routing cases; new runtime flows use the integrator identity.
+- Local fake issuers may be used for `local` validation when each service trusts the issuer and audience. Use synthetic credentials, never real client secrets. These runs validate service-side token and scope handling, not Auth0 integration.
+- Guard authenticated tests with `requireIdentity()`. Missing identities are skipped and counted in the run summary. Guard auth cases with `requireRealAuth()`; when a real-auth case needs an identity, pass `{ authCase: true }` to `requireIdentity()` so missing credentials are reported as blocked rather than skipped.
+- Import `{ test, expect }` from `@fixtures`. `apiRequest` / `authedRequest` target the UAP config API; `transformerApiRequest` / `authedTransformerRequest` target Transformer. The worker-scoped authenticated fixtures are available to `beforeAll`; they provide a bare context when credentials are missing.
+- `surfaceContext(surfaceId, options)` creates and disposes a test-scoped context for a registered surface.
 
-## Auth (OAuth2 client-credentials, not a static token)
+## Resource tracking and cleanup
 
-- `utils/token-manager.ts` POSTs to `AUTH_URL` (M2M `client_credentials`) and caches the token per worker.
-- `hasToken()` (`utils/config.ts`) is true only when `AUTH_URL`, `AUTH_CLIENT_ID`, `AUTH_CLIENT_SECRET`, `AUTH_AUDIENCE` are all set.
-- Authenticated tests guard with `test.skip(!hasToken(), 'OAuth credentials required')` and **auto-skip** when creds are absent — a green run does not mean the authed suites actually ran.
+- Every typed create records a resource automatically; the optional final label is descriptive only. Raw successful create requests must call `trackResource()` themselves.
+- The tracker is `.test-runs/<runId>/resources.ndjson`. Teardown writes a separate script to `db-cleanup-scripts/<env>/<product>/<date>-<runId>.js`; the script contains the environment's database and collection prefix.
+- UAP provider endpoints and versions are embedded in `apis`; mapper snapshots are separate `mapperConfigSnapshots` documents. Transformer uses `xtrans-transformers` in `local`. Soft-deleted records remain in cleanup scripts.
+- If an onboarding endpoint's parent lookup fails, its cleanup script searches only the recorded candidate API/version IDs and refuses deletion unless exactly one endpoint matches. A missing provider ID still requires manual recovery.
+- Run generated scripts with the connection hint in their header. Do not mix scripts or trackers across runs; never put credentials or personal data in resource descriptions.
 
-## Fixtures (`fixtures/api-request.fixture.ts`, import via `@fixtures`)
+## Add a product
 
-- `apiRequest` / `authedRequest` — function-scoped contexts for the config API.
-- `transformerApiRequest` / `authedTransformerRequest` — same, against `TRANSFORMER_BASE_URL`.
-- `workerAuthedRequest` / `workerAuthedTransformerRequest` — **worker-scoped**; use these inside `test.describe.serial` + `beforeAll` when seeding resources shared across cases.
+1. Add its descriptor under `products/<product>/`, including surfaces, identities, health checks, URL variable names, and a cleanup strategy if it creates data.
+2. Register its ID and surfaces in `products/registry.ts`, add its environment bindings in `config/environments/local.ts`, and register the descriptor. Add any environment variables to `.env.example` in the same change.
+3. Add suites and adjacent plans under `tests/<product>/<layer>/`. Run the typecheck and `npm run test:platform`.
 
-## Resource tracking & DB cleanup (non-obvious workflow)
+## Add an API test
 
-Tests create persistent Mongo documents; cleanup is semi-automated via `global-teardown.ts`:
+1. Write `<suite>.plan.md` beside the spec, with stable `TC-x.y` cases, preconditions, steps, assertions, and cleanup.
+2. Import fixtures from `@fixtures`, typed clients from `@products/<product>/api`, and assertions from `@shared/assertions`. Build paths with `routeUrl()` and use `uid(product)` for test data.
+3. Tag each case with product, `@api`, and exactly one of `@smoke` / `@regression`; add `@auth` to authentication cases. Guard credentials and real-auth cases as above.
+4. Track every successful raw create. Run the targeted suite against its live service, report skips, and run the generated cleanup script.
 
-- Pass a **spec tag** as the last arg to `create*` helpers to auto-register the resource, e.g. `createProvider(ctx, payload, 'delete-provider')` → calls `trackResource()`.
-- Teardown reads the NDJSON tracker (`.test-run-resources.ndjson`) and writes/merges a runnable mongosh script per spec at `db-cleanup-scripts/mm-dd-yyyy-{spec}.js` (set `COLLECTION_PREFIX` before running: `''` / `'dev-'` / `'uat-'`).
-- Type → collection: `provider`→providers, `integrator`→integrators, `api-config`→apis (api-versions & provider-endpoints are embedded subdocs), `mapper-config`→mapperConfigs, `transformer`→transformers.
-- In-suite resources cleaned up in an `afterAll` are deliberately **not** given a spec tag (no auto-track). Only pass the tag when you want teardown to emit a cleanup script.
+## Add a UI test
 
-## Writing tests — conventions
+1. Register the UI surface, role identities, sign-in function, session-rejection check, and page-model factory in its product descriptor. Implement the page models under `products/<product>/pages/`; prefer role, label, and `data-testid` locators.
+2. Set `uiSurface` and `role` with `test.use()`, and use the `pageModels` fixture rather than interacting with pages directly. Arrange and clean up data through typed API clients.
+3. When a page model detects an expired session, it calls the supplied `recoverSession()` guard and resumes safely; actions are not automatically replayed. A role can be re-signed-in once per run. UI projects use one worker to avoid competing refreshes.
+4. Real-auth sessions are stored under `.auth/<env>/<runId>/` and must never be logged or attached. Bypass surfaces use no saved session; auth tests call `requireRealAuth()`. Screenshots and traces are retained on failure.
 
-- Import `{ test, expect }` from `@fixtures`; assert with `assertStatus` / `assertOk` / `assertJsonBody` from `@helpers/assertions.helper`.
-- Prefer typed clients from `@helpers/api-requests` (`createProvider`, `createApiConfig`, `createApiVersion`, `createProviderEndpoint`, `createIntegrator`, transformer CRUD, …) over raw `ctx.get/post`.
-- Build config-API URLs with the route prefix: `` `/${config.configApiBasePath}/...` `` (default `proxy-configs/v1`); transformer routes use `/transformers/v1/...`.
-- Generate unique `name`/`proxyCode` per run (existing `uid()` pattern) to avoid collisions against a shared backend.
-- Error bodies follow `ApiErrorBody` (`utils/api-requests/ApiErrorBody.ts`): `{ type, title, status, detail, errors }`.
-- Keep each `specs/{name}.md` plan (TC-x.y cases) in sync with its matching `*.spec.ts`.
+No UI surface is currently available in `local`; the scaffolding is checked offline until one joins.
 
-## Services & env (`.env`, copy from `.env.example`; `.env` is gitignored)
+## Add a cross-product flow
 
-- `BASE_URL` (config API, default `:5000`), `PROXY_BASE_URL` (proxy runtime, `:5001`), `TRANSFORMER_BASE_URL` (`:5002`), `CONFIG_API_BASE_PATH` (`proxy-configs/v1`).
+Declare active relationships, hops, and prerequisites in `relationships/map.ts`, then add a plan and spec under `tests/cross-product/<flow>/`. Give cases their product, `@cross-product`, purpose, and `@flow:<id>` tags. Run prerequisite checks and the live-route probe before business requests; use a fresh `syntheticVin()` and correlation ID for each attempt. On failure attach redacted per-hop evidence.
+
+## Select runs
+
+- `TEST_PRODUCTS` is a comma-separated product list; `TEST_LAYERS` selects `api`, `ui`, and/or `cross-product`. `TEST_PURPOSE` selects `smoke` or `regression`.
+- `TEST_IMPACTED_BY=<product>` selects active transitive dependents and eligible flows from the relationship map; planned relationships are reported but do not add tests. It cannot be combined with `TEST_PRODUCTS`.
+- Use `--project`, `--grep`, and `--list` to narrow or inspect a selection. For example, `npx cross-env TEST_IMPACTED_BY=transformer playwright test --list`.
+- An empty product/layer selection produces an `empty-selection` project and a notice; scripts using `--pass-with-no-tests` exit successfully.
+
+## Provider simulator
+
+The shared WireMock simulator represents only the external TMIS provider. Set `FIS_LOCAL_DIR` and `SIM_KEYSTORE_PASSWORD`, generate the `fis-local` development certificate files using that stack's instructions, then run `npm run sim:certs` and `npm run sim:up`. HTTPS binds to all interfaces by default; use it only for local mock data. A gateway handles mock authentication without putting credentials in WireMock and restricts administration to loopback. When no other run uses a legacy `coolkid-sim-wiremock-1` container, stop that specific container before `npm run sim:up`; it is not part of the new Compose services. Stop the new simulator with `npm run sim:down` only when no other run is using it.
+
+Register a scenario per VIN through the flow fixture. Read and remove only that VIN's journal entries and mappings; never reset the shared simulator globally. The simulator project may start its own container, but never starts `fis-local`.
+
+## Seed prerequisites
+
+Run `npm run seed` separately from tests and follow its manual-action and proxy-restart reminders. It verifies P1–P6, creates only a missing test-owned integrator, and backs up with `mongo-backup --no-deps` before guarded TMIS-only origin updates when `FIS_LOCAL_DIR` is set. New repoints record endpoint IDs, prior origins, and target metadata—not auth fields—in ignored `.seed-state/local/`; `npm run seed:restore` uses that state to restore them safely. Repointing refuses origins other than the configured source or simulator. If state is missing, incomplete, or does not match the target, do not guess: inspect the verified backup and restore manually. A stale origin lock also requires manual inspection. Because the live API has no integrator DELETE, restore uses the user-approved targeted MongoDB cleanup described in the feature plan; governance review is required before merge.
+
+## Local environment
+
+Copy `.env.example` to `.env` and set credentials without committing them. `local` binds UAP config to `localhost:5002`, UAP proxy to `localhost:5176`, Transformer to `localhost:5000`, and Contracts Routing to `localhost:8080`. The suite must not start or reset `fis-local`.
+
+## Configure environments and identities
+
+- `TEST_ENV` selects the environment (`local` is the only one registered). Shell variables override `.env`, which overrides environment defaults.
+- `UAP_CONFIG_API_URL`, `UAP_CONFIG_API_BASE_PATH`, `UAP_PROXY_RUNTIME_URL`, `TRANSFORMER_API_URL`, and `CONTRACTS_ROUTING_API_URL` affect only their named surfaces and do not enable unavailable surfaces. Local URLs must be loopback.
+- Legacy `BASE_URL`, `PROXY_BASE_URL`, `TRANSFORMER_BASE_URL`, and `CONFIG_API_BASE_PATH` are refused; use the corresponding new overrides above.
+- `AUTH0_TOKEN_URL` / `AUTH0_AUDIENCE` fall back to `AUTH_URL` / `AUTH_AUDIENCE`. UAP config admin and Transformer admin credentials each fall back to `AUTH_CLIENT_ID` / `AUTH_CLIENT_SECRET`. The UAP integrator and read-only reader identities have no fallback.
+- Contracts Routing uses bypass in `local`. Bypass is forbidden elsewhere; `requireRealAuth()` skips auth cases on bypass. Environments that disallow data changes reject write-capable selections and typed mutations.
