@@ -97,11 +97,21 @@ Declare active relationships, hops, and prerequisites in `relationships/map.ts`,
 
 ## Provider simulator
 
-The shared WireMock simulator represents only the external TMIS provider. Set `FIS_LOCAL_DIR` and `SIM_KEYSTORE_PASSWORD`, generate the `fis-local` development certificate files using that stack's instructions, then run `npm run sim:certs` and `npm run sim:up`. HTTPS binds to all interfaces by default; use it only for local mock data. A gateway handles mock authentication without putting credentials in WireMock and restricts administration to loopback. When no other run uses a legacy `coolkid-sim-wiremock-1` container, stop that specific container before `npm run sim:up`; it is not part of the new Compose services. Stop the new simulator with `npm run sim:down` only when no other run is using it.
+The shared WireMock simulator serves the external providers listed in `simulator/provider-routes.cjs` (today only TMIS). Set `FIS_LOCAL_DIR` and `SIM_KEYSTORE_PASSWORD`, generate the `fis-local` development certificate files using that stack's instructions, then run `npm run sim:certs` and `npm run sim:up`. HTTPS binds to all interfaces by default; use it only for local mock data. A gateway handles mock authentication without putting credentials in WireMock and restricts administration to loopback. When no other run uses a legacy `coolkid-sim-wiremock-1` container, stop that specific container before `npm run sim:up`; it is not part of the new Compose services. Stop the new simulator with `npm run sim:down` only when no other run is using it.
 
 Register a scenario per VIN through the flow fixture. Read and remove only that VIN's journal entries and mappings; never reset the shared simulator globally. The simulator project may start its own container, but never starts `fis-local`.
 
-The gateway also publishes a fault listener on `SIM_FAULT_PORT` (default 8443), whose `/tmis-token-fault` always answers 401; it is the TMISFAULT provider's token URL. The legacy Postman TMIS mock uses the same port, so `npm run sim:up` refuses to start while it runs: stop the mock or set another `SIM_FAULT_PORT`. `npx playwright test --project=provider-simulator` checks the simulator against the TMIS contract with only the simulator running.
+Structure: `simulator/engine.ts` is the provider-agnostic WireMock admin client (per-VIN ownership, rollback of a failed registration, journal reads and removal, redaction, loopback guard). A provider is a `ProviderProfile` (`simulator/<id>/profile.ts`: its default stubs, the stubs of a scenario, how to match one VIN's calls, how to read a recorded call) plus one entry in the route table `simulator/provider-routes.cjs` (business routes, token and fault-token paths, mock token, `<ENV_PREFIX>_SIM_CLIENT_ID/SECRET`) that the gateway also loads. `simulator/registry.ts` lists the profiles and `createSimulator(id)` builds an engine; `ProviderSimulator` is the TMIS engine.
+
+To add a provider:
+
+1. Add its entry to `simulator/provider-routes.cjs`. Its URLs are the real ones configured in the product under test, and must not collide with another provider's.
+2. Add `<ENV_PREFIX>_SIM_CLIENT_ID` and `<ENV_PREFIX>_SIM_CLIENT_SECRET` to the gateway `environment` in `simulator/compose.yaml` and to `.env.example`.
+3. Write `simulator/<id>/` (replies, scenario type, `profile.ts`) and register the profile in `simulator/registry.ts`. Give its default token stubs their own IDs.
+4. Declare its prerequisites and relationships in `relationships/map.ts`, add a fixture beside `tmisSimulator` (`createSimulator('<id>')`), and write a contract self-check like `tests/_setup/tmis-simulator-contract.setup.ts`.
+5. Run `npm run sim:down` and `npm run sim:up` once: the gateway reads the route table at start.
+
+The gateway also publishes a fault listener on `SIM_FAULT_PORT` (default 8443), which answers 401 on every provider's `faultTokenPath` (TMIS: `/tmis-token-fault`, the TMISFAULT provider's token URL). The legacy Postman TMIS mock uses the same port, so `npm run sim:up` refuses to start while it runs: stop the mock or set another `SIM_FAULT_PORT`. `npx playwright test --project=provider-simulator` checks the simulator against the TMIS contract with only the simulator running.
 
 ## Seed prerequisites
 
