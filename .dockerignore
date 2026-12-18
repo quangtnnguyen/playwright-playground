@@ -1,0 +1,8 @@
+node_modules/
+.git/
+.seed-state/
+Dockerfile*
+.dockerignore
+*.log*
+.env*
+coverage/
