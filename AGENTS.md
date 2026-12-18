@@ -79,6 +79,15 @@ No UI surface is currently available in `local`; the scaffolding is checked offl
 
 Declare active relationships, hops, and prerequisites in `relationships/map.ts`, then add a plan and spec under `tests/cross-product/<flow>/`. Give cases their product, `@cross-product`, purpose, and `@flow:<id>` tags. Run prerequisite checks and the live-route probe before business requests; use a fresh `syntheticVin()` and correlation ID for each attempt. On failure attach redacted per-hop evidence.
 
+### Cancellation cases (`cr-cancellation`)
+
+- Each suite is a case table `<suite>.cases.ts` (`suiteTags`, `sections`, literal `rows`) whose spec calls `defineCaseTests(sections, rows, suiteTags)` from `case-table.ts`; the tags-and-plans check reads the rows, so `id`, `title`, `purpose`, and `auth` must be literals. A row states only what differs from `happyPath()` and `cancellationRequest(vin)`. Cases a row cannot express are literal tests in a `describe('<n>. <title> — bespoke')` that reuses the section number, calling the `runCancellationCase` fixture.
+- Write TMIS replies with the named builders in `simulator/tmis/replies.ts` (`found`, `notFound`, `quote`, `refund(exact('0.50'))`, `cancelRejected`, `httpError`, `raw`, `dropped`, `slow`, ?) and `scenarioFor`/`ScenarioSpec` in `simulator/tmis/scenarios.ts`. Use `tmis: 'not-reached'` for requests that must not call the provider.
+- Case prerequisites: P7 (Mazda provider and lender link, T002 rows), P8 (TMISFAULT provider, the simulator fault listener, and the `fis-local` correlation-ID hooks `token-fault-search|quote|cancel-`, `uap-reject-cancel-`, `voided-search-`), and P9 (raised search and quote timeouts, time-budget cases). A row with `hook` requires P8 automatically; a missing prerequisite reports the case as blocked.
+- A row that cannot pass on the current stack sets `knownGap` from `known-gaps.ts`; it runs as an expected failure, the summary counts it in the `known gap` column and prints `not a full pass`, and it fails once the gap no longer reproduces. A row whose expectation differs from legacy because of repository data or a newer service rule sets `rewritten`.
+- In `local`, `cr-api` serves one request at a time (`serialRequests` on its binding). The `cross-product` project runs on one worker, and every request to a serial surface, as well as each whole cross-product test, holds a machine-wide first-come-first-served slot under `.test-runs/.slots/` (`shared/http/serial-slot.ts`). Concurrent runs therefore alternate instead of queueing inside the service; time spent waiting for the slot does not count against test or request timeouts (the wait is a bounded `expect.poll`).
+- `traceability.md` maps every legacy request (`legacy-requests.txt`) to its case and status; `tests/_platform/traceability.spec.ts` checks it. For the parity procedure, see `specs/002-cancellation-e2e-migration/quickstart.md` ?5 and `scripts/parity-compare.mjs`.
+
 ## Select runs
 
 - `TEST_PRODUCTS` is a comma-separated product list; `TEST_LAYERS` selects `api`, `ui`, and/or `cross-product`. `TEST_PURPOSE` selects `smoke` or `regression`.
@@ -91,6 +100,8 @@ Declare active relationships, hops, and prerequisites in `relationships/map.ts`,
 The shared WireMock simulator represents only the external TMIS provider. Set `FIS_LOCAL_DIR` and `SIM_KEYSTORE_PASSWORD`, generate the `fis-local` development certificate files using that stack's instructions, then run `npm run sim:certs` and `npm run sim:up`. HTTPS binds to all interfaces by default; use it only for local mock data. A gateway handles mock authentication without putting credentials in WireMock and restricts administration to loopback. When no other run uses a legacy `coolkid-sim-wiremock-1` container, stop that specific container before `npm run sim:up`; it is not part of the new Compose services. Stop the new simulator with `npm run sim:down` only when no other run is using it.
 
 Register a scenario per VIN through the flow fixture. Read and remove only that VIN's journal entries and mappings; never reset the shared simulator globally. The simulator project may start its own container, but never starts `fis-local`.
+
+The gateway also publishes a fault listener on `SIM_FAULT_PORT` (default 8443), whose `/tmis-token-fault` always answers 401; it is the TMISFAULT provider's token URL. The legacy Postman TMIS mock uses the same port, so `npm run sim:up` refuses to start while it runs: stop the mock or set another `SIM_FAULT_PORT`. `npx playwright test --project=provider-simulator` checks the simulator against the TMIS contract with only the simulator running.
 
 ## Seed prerequisites
 
