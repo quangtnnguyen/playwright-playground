@@ -25,11 +25,13 @@ services:
             - '${SIM_HTTPS_BIND:-0.0.0.0}:${SIM_FAULT_PORT:-8443}:8444'
         environment:
             SIM_KEYSTORE_PASSWORD: '${SIM_KEYSTORE_PASSWORD:?SIM_KEYSTORE_PASSWORD is required}'
+            # One pair per provider in simulator/provider-routes.cjs: <ENV_PREFIX>_SIM_CLIENT_ID/SECRET.
             TMIS_SIM_CLIENT_ID: '${TMIS_SIM_CLIENT_ID:-mock-client}'
             TMIS_SIM_CLIENT_SECRET: '${TMIS_SIM_CLIENT_SECRET:-mock-secret}'
         volumes:
             - './certs:/certs:ro'
             - './gateway.cjs:/app/gateway.cjs:ro'
+            - './provider-routes.cjs:/app/provider-routes.cjs:ro'
         command: ['node', '/app/gateway.cjs']
         depends_on:
             wiremock-secure:

@@ -8,12 +8,24 @@ const { createGatewayHandler, createFaultHandler, MAX_DELAY_MS } = require(
 ) as {
     createGatewayHandler(options: {
         backendUrl: string
-        clientId: string
-        clientSecret: string
+        clientId?: string
+        clientSecret?: string
+        providers?: Provider[]
         allowAdmin: boolean
     }): RequestListener
-    createFaultHandler(): RequestListener
+    createFaultHandler(routes?: Provider[]): RequestListener
     MAX_DELAY_MS: number
+}
+
+interface Provider {
+    id: string
+    businessRoutes: string[]
+    tokenPath: string
+    faultTokenPath: string
+    accessToken: string
+    tokenScope: string
+    clientId: string
+    clientSecret: string
 }
 
 async function listen(server: Server): Promise<string> {
@@ -268,6 +280,7 @@ test('gateway waits for slow replies, drops on request, and forwards only the au
             gateway: 'pwt-secure-gateway-v1',
             faultListener: true,
             maxDelayMs: MAX_DELAY_MS,
+            providers: ['tmis'],
         })
         const withAuth = await post('/tmis-search', {
             Authorization: 'Bearer fake-token',
@@ -319,5 +332,131 @@ test('fault listener refuses tokens and exposes no other route', async () => {
         }
     } finally {
         await close(listener)
+    }
+})
+
+test('gateway serves several providers from one route table, each with its own credentials', async () => {
+    const acme: Provider = {
+        id: 'acme',
+        businessRoutes: ['/acme-lookup'],
+        tokenPath: '/acme-token',
+        faultTokenPath: '/acme-token-fault',
+        accessToken: 'mock-acme-token',
+        tokenScope: 'ACME_Scope',
+        clientId: 'acme-client',
+        clientSecret: 'acme-fake-secret',
+    }
+    const tmis: Provider = {
+        id: 'tmis',
+        businessRoutes: ['/tmis-search'],
+        tokenPath: '/tmis-token',
+        faultTokenPath: '/tmis-token-fault',
+        accessToken: 'mock-tmis-token',
+        tokenScope: 'API_Accesstoken',
+        clientId: 'tmis-client',
+        clientSecret: 'tmis-fake-secret',
+    }
+    const recorded: string[] = []
+    const backend = createServer((req, res) => {
+        let body = ''
+        req.on('data', (chunk) => (body += chunk))
+        req.on('end', () => {
+            recorded.push(`${req.method} ${req.url} ${body}`)
+            res.writeHead(200, { 'Content-Type': 'application/json' })
+            res.end('{"ok":true}')
+        })
+    })
+    const backendUrl = await listen(backend)
+    const providers = [tmis, acme]
+    const gateway = createServer(
+        createGatewayHandler({ backendUrl, providers, allowAdmin: true })
+    )
+    const faults = createServer(createFaultHandler(providers))
+    const url = await listen(gateway)
+    const faultUrl = await listen(faults)
+    const token = (provider: Provider, secret = provider.clientSecret) =>
+        fetch(`${url}${provider.tokenPath}`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                client_id: provider.clientId,
+                client_secret: secret,
+            }),
+        })
+    try {
+        const capabilities = await (
+            await fetch(`${url}/__pwt/capabilities`)
+        ).json()
+        expect(capabilities.providers).toEqual(['tmis', 'acme'])
+
+        const issued = await token(acme)
+        expect(issued.status).toBe(200)
+        expect(await issued.json()).toMatchObject({
+            access_token: 'mock-acme-token',
+            scope: 'ACME_Scope',
+        })
+        // A provider's credentials open only that provider's token endpoint.
+        expect((await token(acme, tmis.clientSecret)).status).toBe(501)
+        expect((await token(tmis, acme.clientSecret)).status).toBe(501)
+
+        const credentials = (provider: Provider | undefined, secret: string) =>
+            fetch(`${url}/__pwt/credentials`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    ...(provider ? { provider: provider.id } : {}),
+                    clientId: provider?.clientId ?? tmis.clientId,
+                    clientSecret: secret,
+                }),
+            })
+        expect((await credentials(acme, acme.clientSecret)).status).toBe(200)
+        expect((await credentials(acme, tmis.clientSecret)).status).toBe(409)
+        expect((await credentials(undefined, tmis.clientSecret)).status).toBe(
+            200
+        )
+        const unknown = await fetch(`${url}/__pwt/credentials`, {
+            method: 'POST',
+            body: JSON.stringify({
+                provider: 'nobody',
+                clientId: 'x',
+                clientSecret: 'y',
+            }),
+        })
+        expect(unknown.status).toBe(404)
+
+        const business = await fetch(`${url}/acme-lookup`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ vin: 'PWT12345678901234' }),
+        })
+        expect(business.status).toBe(200)
+        // Every provider's secret is refused in a business body, not just its own.
+        const leaking = await fetch(`${url}/acme-lookup`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ note: tmis.clientSecret }),
+        })
+        expect(leaking.status).toBe(400)
+
+        for (const provider of providers) {
+            const refused = await fetch(
+                `${faultUrl}${provider.faultTokenPath}`,
+                {
+                    method: 'POST',
+                }
+            )
+            expect(refused.status, provider.id).toBe(401)
+        }
+        const other = await fetch(`${faultUrl}/acme-token`, { method: 'POST' })
+        expect(other.status).toBe(501)
+
+        const journal = recorded.join('\n')
+        expect(journal).not.toContain(acme.clientSecret)
+        expect(journal).not.toContain(tmis.clientSecret)
+        expect(journal).not.toContain(acme.accessToken)
+    } finally {
+        await close(faults)
+        await close(gateway)
+        await close(backend)
     }
 })
