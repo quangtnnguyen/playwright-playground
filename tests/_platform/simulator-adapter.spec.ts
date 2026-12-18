@@ -2,9 +2,22 @@ import { createServer, type Server } from 'http'
 import type { AddressInfo } from 'net'
 import path from 'path'
 import { test, expect } from '@fixtures'
-import { ProviderSimulator } from '@simulator/provider-simulator'
+import {
+    ProviderSimulator,
+    toWireMockResponse,
+} from '@simulator/provider-simulator'
 import { JSON_TOKEN_MAPPING_ID } from '@simulator/tmis/defaults'
-import { activeWithRefund, emptySearch } from '@simulator/tmis/scenarios'
+import {
+    agreement,
+    dropped,
+    exact,
+    found,
+    jsonNull,
+    quote,
+    raw,
+    slow,
+} from '@simulator/tmis/replies'
+import { emptySearch, scenarioFor } from '@simulator/tmis/scenarios'
 
 const { createGatewayHandler } = require(
     path.resolve('simulator', 'gateway.cjs')
@@ -227,7 +240,7 @@ test('scenario release attempts all owned cleanup and remains retryable', async 
     try {
         const simulator = new ProviderSimulator(url)
         const scenario = await simulator.register(
-            activeWithRefund('PWT12345678901234')
+            scenarioFor('PWT12345678901234')
         )
         expect(scenario.stubIds).toHaveLength(3)
         await expect(simulator.release(scenario)).rejects.toThrow(
@@ -386,6 +399,7 @@ test('recorded calls redact secrets while retaining correlation evidence', async
                         headers: {
                             Authorization: 'Bearer hidden',
                             'X-Correlation-ID': 'correlation',
+                            'X-Pwt-Authorization-Present': 'true',
                         },
                         loggedDateString: '2026-12-17T12:00:00Z',
                     },
@@ -399,10 +413,111 @@ test('recorded calls redact secrets while retaining correlation evidence', async
         const calls = await simulator.calls('PWT12345678901234')
         expect(calls).toHaveLength(1)
         expect(calls[0].headers).toEqual({ 'x-correlation-id': 'correlation' })
+        expect(calls[0].authorizationPresent).toBe(true)
         expect(calls[0].body).toMatchObject({ client_secret: '[redacted]' })
         await expect(
             simulator.release({ vin: 'PWT12345678901234', stubIds: [] })
         ).rejects.toThrow('Scenario mappings are not owned by this adapter')
+    } finally {
+        await close(server)
+    }
+})
+
+test('each reply kind becomes the expected WireMock response', () => {
+    const vin = 'PWT12345678901234'
+    const search = toWireMockResponse(found(agreement()), vin)
+    expect(search).toMatchObject({
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+    })
+    expect(search).not.toHaveProperty('transformers')
+    expect(
+        JSON.parse(search.body as string).agreementsSearchResponses[0]
+    ).toMatchObject({ vehicle: { vin } })
+
+    const quoted = toWireMockResponse(
+        quote({ totalCustomerRefund: exact('0.50') }),
+        vin
+    )
+    expect(quoted.transformers).toEqual(['response-template'])
+    expect(quoted.body).toContain('"refundPercentage":25.0')
+    expect(quoted.body).toContain('"totalCustomerRefund":0.50')
+    expect(quoted.body).toContain(
+        `"agreementNumber":"{{jsonPath request.body '$.agreementCancelQuoteRequests[0].agreementNumber'}}"`
+    )
+    expect(quoted.body).toContain(
+        `"cancelDate":"{{jsonPath request.body '$.agreementCancelQuoteRequests[0].cancelDate'}}"`
+    )
+
+    expect(toWireMockResponse(jsonNull(), vin)).toEqual({
+        status: 200,
+        body: 'null',
+        headers: { 'Content-Type': 'application/json' },
+    })
+    expect(
+        toWireMockResponse(raw('<html>not json</html>', 200, 'text/html'), vin)
+    ).toEqual({
+        status: 200,
+        body: '<html>not json</html>',
+        headers: { 'Content-Type': 'text/html' },
+    })
+    expect(toWireMockResponse(raw(''), vin)).toMatchObject({ body: '' })
+    expect(toWireMockResponse(dropped(), vin)).toEqual({
+        status: 200,
+        headers: { 'X-Pwt-Fault': 'drop' },
+    })
+    expect(
+        toWireMockResponse(slow(9000, found(agreement())), vin)
+    ).toMatchObject({ fixedDelayMilliseconds: 9000 })
+})
+
+test('registration blocks delays the gateway cannot honour before creating mappings', async () => {
+    let capabilities: object = { gateway: 'pwt-secure-gateway-v1' }
+    let mappings = 0
+    const server = createServer((req, res) => {
+        let body = ''
+        req.on('data', (chunk) => (body += chunk))
+        req.on('end', () => {
+            if (req.url === '/__pwt/capabilities') {
+                res.writeHead(200, { 'Content-Type': 'application/json' })
+                res.end(JSON.stringify(capabilities))
+                return
+            }
+            if (req.method === 'POST' && req.url === '/__admin/mappings') {
+                mappings++
+                res.writeHead(201, { 'Content-Type': 'application/json' })
+                res.end(JSON.stringify({ id: JSON.parse(body).id }))
+                return
+            }
+            res.writeHead(200)
+            res.end('{}')
+        })
+    })
+    const url = await listen(server)
+    try {
+        const simulator = new ProviderSimulator(url)
+        const delayed = (vin: string) =>
+            scenarioFor(vin, { quote: slow(11_500, quote()) })
+        await expect(
+            simulator.register(delayed('PWT12345678901234'))
+        ).rejects.toThrow(
+            'blocked by prerequisite P5: gateway does not support delays'
+        )
+        capabilities = { gateway: 'pwt-secure-gateway-v1', maxDelayMs: 10_000 }
+        await expect(
+            simulator.register(delayed('PWT12345678901235'))
+        ).rejects.toThrow(
+            'blocked by prerequisite P5: delay above gateway maxDelayMs'
+        )
+        expect(mappings).toBe(0)
+        capabilities = { gateway: 'pwt-secure-gateway-v1', maxDelayMs: 55_000 }
+        const registered = await simulator.register(
+            delayed('PWT12345678901236')
+        )
+        expect(registered.stubIds).toHaveLength(3)
+        const tracked = await simulator.track('PWT12345678901237')
+        expect(tracked.stubIds).toEqual([])
+        await simulator.release(tracked)
     } finally {
         await close(server)
     }

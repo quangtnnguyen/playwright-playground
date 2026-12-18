@@ -1,5 +1,16 @@
 'use strict'
 
+/**
+ * Loopback-guarded gateway in front of WireMock for the TMIS simulator.
+ * - Business routes /tmis-search, /tmis-quote, /tmis-cancel are forwarded with the
+ *   `x-pwt-authorization-present` marker (never the Authorization value).
+ * - A WireMock reply carrying `X-Pwt-Fault: drop` closes the connection without an answer;
+ *   every `X-Pwt-*` header is stripped in both directions. Delayed replies up to
+ *   MAX_DELAY_MS are awaited.
+ * - The fault listener (container port 8444, published on SIM_FAULT_PORT) answers
+ *   POST /tmis-token-fault with 401 and anything else with 501: the TMISFAULT provider's token URL.
+ */
+
 const http = require('node:http')
 const https = require('node:https')
 const fs = require('node:fs')
@@ -8,7 +19,12 @@ const { createHash, timingSafeEqual } = require('node:crypto')
 const TOKEN = 'mock-tmis-token'
 const CAPABILITY = 'pwt-secure-gateway-v1'
 const MAX_BODY_BYTES = 1024 * 1024
+const UPSTREAM_TIMEOUT_MS = 60_000
+const MAX_DELAY_MS = 55_000
+const FAULT_HEADER = 'x-pwt-fault'
+const AUTH_PRESENT_HEADER = 'x-pwt-authorization-present'
 const sensitiveName = /authorization|cookie|secret|password|token|api[-_]?key/i
+const privateHeader = /^x-pwt-/i
 
 function equal(left, right) {
     if (typeof left !== 'string' || typeof right !== 'string') return false
@@ -55,6 +71,7 @@ function headers(source, stripSensitive, secret) {
             /^(host|connection|content-length|transfer-encoding|accept-encoding)$/i.test(
                 name
             ) ||
+            privateHeader.test(name) ||
             (stripSensitive &&
                 (sensitiveName.test(name) || sensitive(value, secret)))
         )
@@ -73,7 +90,7 @@ async function forward(backendUrl, route, method, requestHeaders, body) {
     const options = {
         method,
         headers: requestHeaders,
-        signal: AbortSignal.timeout(10_000),
+        signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
     }
     if (body.length && method !== 'GET' && method !== 'HEAD')
         options.body = body
@@ -81,12 +98,19 @@ async function forward(backendUrl, route, method, requestHeaders, body) {
 }
 
 async function sendUpstream(response, upstream, stripSensitive) {
+    if (upstream.headers.get(FAULT_HEADER) === 'drop') {
+        await upstream.arrayBuffer().catch(() => undefined)
+        response.socket?.destroy()
+        response.destroy()
+        return
+    }
     const outgoing = {}
     for (const [name, value] of upstream.headers) {
         if (
             /^(content-length|content-encoding|transfer-encoding|connection)$/i.test(
                 name
             ) ||
+            privateHeader.test(name) ||
             (stripSensitive && sensitiveName.test(name))
         )
             continue
@@ -94,6 +118,34 @@ async function sendUpstream(response, upstream, stripSensitive) {
     }
     response.writeHead(upstream.status, outgoing)
     response.end(Buffer.from(await upstream.arrayBuffer()))
+}
+
+function createFaultHandler() {
+    return async (request, response) => {
+        try {
+            const url = new URL(request.url, 'http://localhost')
+            await readBody(request)
+            if (
+                request.method === 'POST' &&
+                url.pathname === '/tmis-token-fault'
+            ) {
+                reply(response, 401, {
+                    errors: [
+                        {
+                            code: '401',
+                            message: 'Token Authentication Failure',
+                        },
+                    ],
+                })
+                return
+            }
+            reply(response, 501, { error: 'not scripted' })
+        } catch {
+            if (!response.headersSent)
+                reply(response, 400, { error: 'invalid request' })
+            else response.destroy()
+        }
+    }
 }
 
 function createGatewayHandler({
@@ -127,7 +179,11 @@ function createGatewayHandler({
                     request.method === 'GET' &&
                     url.pathname === '/__pwt/capabilities'
                 ) {
-                    reply(response, 200, { gateway: CAPABILITY })
+                    reply(response, 200, {
+                        gateway: CAPABILITY,
+                        faultListener: true,
+                        maxDelayMs: MAX_DELAY_MS,
+                    })
                     return
                 }
                 if (
@@ -279,7 +335,12 @@ function createGatewayHandler({
                 backendUrl,
                 url.pathname + url.search,
                 request.method,
-                headers(request.headers, true, clientSecret),
+                {
+                    ...headers(request.headers, true, clientSecret),
+                    [AUTH_PRESENT_HEADER]: String(
+                        Boolean(request.headers.authorization)
+                    ),
+                },
                 body
             )
             await sendUpstream(response, upstream, true)
@@ -308,6 +369,14 @@ if (require.main === module) {
             createGatewayHandler({ ...common, allowAdmin: false })
         )
         .listen(8443, '0.0.0.0')
+    https
+        .createServer({ pfx, passphrase }, createFaultHandler())
+        .listen(8444, '0.0.0.0')
 }
 
-module.exports = { CAPABILITY, createGatewayHandler }
+module.exports = {
+    CAPABILITY,
+    MAX_DELAY_MS,
+    createGatewayHandler,
+    createFaultHandler,
+}

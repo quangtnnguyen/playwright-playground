@@ -1,7 +1,4 @@
 import { randomUUID } from 'crypto'
-import { EndpointFeature, MatchingAttributes } from 'wiremock-captain'
-import { createWireMockRequest } from 'wiremock-captain/dist/RequestModel'
-import { createWireMockResponse } from 'wiremock-captain/dist/ResponseModel'
 import { settings } from '@config'
 import {
     defaultMappings,
@@ -9,10 +6,18 @@ import {
     JSON_TOKEN_MAPPING_ID,
     TOKEN_MAPPING_ID,
 } from './tmis/defaults'
-import type { TmisReply } from './tmis/replies'
+import {
+    ECHO_AGREEMENT_NUMBER,
+    ECHO_CANCEL_DATE,
+    EXACT_PATTERN,
+    VIN_FROM_SCENARIO,
+    type TmisReply,
+} from './tmis/replies'
 import type { TmisScenario } from './tmis/scenarios'
 
 const { CAPABILITY } = require('./gateway.cjs') as { CAPABILITY: string }
+
+const SCENARIO_PRIORITY = 10
 
 export interface RegisteredScenario {
     vin: string
@@ -28,7 +33,68 @@ export interface RecordedCall {
     operation: 'search' | 'quote' | 'cancel'
     body: unknown
     headers: Record<string, string>
+    /** Whether the provider request carried Authorization (never its value). */
+    authorizationPresent: boolean
     loggedAt: string
+}
+
+export interface GatewayCapabilities {
+    gateway?: string
+    faultListener?: boolean
+    maxDelayMs?: number
+}
+
+/** A registration the simulator cannot honour; the case is reported blocked, not failed. */
+export class SimulatorPrerequisiteError extends Error {}
+
+function echo(path: string): string {
+    return `{{jsonPath request.body '$.agreementCancelQuoteRequests[0].${path}'}}`
+}
+
+/** The WireMock `response` for a reply (contracts/simulator-replies.md). */
+export function toWireMockResponse(
+    reply: TmisReply,
+    vin: string
+): Record<string, unknown> {
+    if (reply.kind === 'drop') {
+        return { status: 200, headers: { 'X-Pwt-Fault': 'drop' } }
+    }
+    const delay = reply.delayMs ? { fixedDelayMilliseconds: reply.delayMs } : {}
+    if (reply.kind === 'raw') {
+        return {
+            status: reply.status,
+            body: reply.text,
+            headers: { 'Content-Type': reply.contentType },
+            ...delay,
+        }
+    }
+    let body = JSON.stringify(reply.body)
+        .replace(EXACT_PATTERN, '$1')
+        .split(JSON.stringify(VIN_FROM_SCENARIO))
+        .join(JSON.stringify(vin))
+    const templated =
+        body.includes(ECHO_AGREEMENT_NUMBER) || body.includes(ECHO_CANCEL_DATE)
+    body = body
+        .split(ECHO_AGREEMENT_NUMBER)
+        .join(echo('agreementNumber'))
+        .split(ECHO_CANCEL_DATE)
+        .join(echo('cancelDate'))
+    return {
+        status: reply.status,
+        body,
+        headers: { 'Content-Type': 'application/json' },
+        ...(templated ? { transformers: ['response-template'] } : {}),
+        ...delay,
+    }
+}
+
+export function scenarioReplies(scenario: TmisScenario): TmisReply[] {
+    return [
+        scenario.search.firstPass,
+        scenario.search.secondPass,
+        scenario.quote,
+        scenario.cancel,
+    ].filter((reply): reply is TmisReply => Boolean(reply))
 }
 
 function assertVin(vin: string): void {
@@ -150,27 +216,58 @@ export class ProviderSimulator {
     }
 
     private async hasSecureGateway(): Promise<boolean> {
+        return (await this.capabilities())?.gateway === CAPABILITY
+    }
+
+    /** The gateway's reported capabilities, or undefined when unreadable. */
+    async capabilities(): Promise<GatewayCapabilities | undefined> {
         try {
             const response = await this.fetch('/__pwt/capabilities', {
                 method: 'GET',
             })
-            if (!response.ok) return false
+            if (!response.ok) return undefined
             const body = (await json(
                 response,
                 'read gateway capabilities'
-            )) as {
-                gateway?: string
-            }
-            return body?.gateway === CAPABILITY
+            )) as GatewayCapabilities | null
+            return body && typeof body === 'object' ? body : undefined
         } catch {
-            return false
+            return undefined
         }
+    }
+
+    private async assertDelaysSupported(scenario: TmisScenario): Promise<void> {
+        const delays = scenarioReplies(scenario).flatMap((reply) =>
+            reply.kind !== 'drop' && reply.delayMs ? [reply.delayMs] : []
+        )
+        if (!delays.length) return
+        const max = (await this.capabilities())?.maxDelayMs
+        if (typeof max !== 'number') {
+            throw new SimulatorPrerequisiteError(
+                'blocked by prerequisite P5: gateway does not support delays'
+            )
+        }
+        if (delays.some((delay) => delay > max)) {
+            throw new SimulatorPrerequisiteError(
+                'blocked by prerequisite P5: delay above gateway maxDelayMs'
+            )
+        }
+    }
+
+    /** Owns a VIN without mappings, so its journal entries are read and removed like a scenario. */
+    async track(vin: string): Promise<RegisteredScenario> {
+        assertVin(vin)
+        if (this.owned.has(vin))
+            throw new Error('Scenario VIN is already registered')
+        this.owned.set(vin, new Set())
+        return { vin, stubIds: [] }
     }
 
     async register(scenario: TmisScenario): Promise<RegisteredScenario> {
         assertVin(scenario.vin)
         if (this.owned.has(scenario.vin))
             throw new Error('Scenario VIN is already registered')
+        await this.assertDelaysSupported(scenario)
         const ids = new Set<string>()
         this.owned.set(scenario.vin, ids)
         try {
@@ -375,22 +472,27 @@ export class ProviderSimulator {
                     parsed = {}
                 }
                 const headers: Record<string, string> = {}
+                let authorizationPresent = false
                 for (const [name, value] of Object.entries(
                     request.headers ?? {}
                 )) {
+                    const text = Array.isArray(value) ? value.join(', ') : value
+                    if (name.toLowerCase() === 'x-pwt-authorization-present') {
+                        authorizationPresent = text === 'true'
+                        continue
+                    }
                     if (
                         /authorization|cookie|secret|password|token/i.test(name)
                     )
                         continue
-                    headers[name.toLowerCase()] = Array.isArray(value)
-                        ? value.join(', ')
-                        : value
+                    headers[name.toLowerCase()] = text
                 }
                 return [
                     {
                         operation: match[1] as RecordedCall['operation'],
                         body: redactBody(parsed),
                         headers,
+                        authorizationPresent,
                         loggedAt:
                             request.loggedDateString ??
                             new Date(request.loggedDate ?? 0).toISOString(),
@@ -457,12 +559,9 @@ export class ProviderSimulator {
                     { matchesJsonPath: `$[?(@.coreSystems == '${pass}')]` },
                 ],
             },
-            {
-                status: reply.status,
-                jsonBody: reply.body,
-                headers: { 'Content-Type': 'application/json' },
-            },
-            ids
+            toWireMockResponse(reply, vin),
+            ids,
+            SCENARIO_PRIORITY
         )
     }
 
@@ -472,30 +571,23 @@ export class ProviderSimulator {
         reply: TmisReply,
         ids: Set<string>
     ) {
-        const features = {
-            requestBodyFeature: MatchingAttributes.MatchesJsonPath,
-            requestEndpointFeature: EndpointFeature.UrlPath,
-            stubPriority: 1,
-        }
-        const request = createWireMockRequest(
+        await this.createMapping(
             {
                 method: 'POST',
-                endpoint: `/tmis-${operation}`,
-                body: vinPattern(vin),
+                urlPath: `/tmis-${operation}`,
+                bodyPatterns: [{ matchesJsonPath: vinPattern(vin) }],
             },
-            features
+            toWireMockResponse(reply, vin),
+            ids,
+            SCENARIO_PRIORITY
         )
-        const response = createWireMockResponse(
-            { status: reply.status, body: reply.body },
-            features
-        )
-        await this.createMapping(request, response, ids)
     }
 
     private async createMapping(
         request: object,
         response: object,
-        ids: Set<string>
+        ids: Set<string>,
+        priority = 1
     ): Promise<void> {
         const id = randomUUID()
         ids.add(id)
@@ -504,7 +596,7 @@ export class ProviderSimulator {
             'register mapping',
             {
                 method: 'POST',
-                body: JSON.stringify({ id, priority: 1, request, response }),
+                body: JSON.stringify({ id, priority, request, response }),
             }
         )
         const body = (await json(result, 'register mapping')) as { id?: string }

@@ -3,7 +3,7 @@ import type { AddressInfo } from 'net'
 import path from 'path'
 import { test, expect } from '@fixtures'
 
-const { createGatewayHandler } = require(
+const { createGatewayHandler, createFaultHandler, MAX_DELAY_MS } = require(
     path.resolve('simulator', 'gateway.cjs')
 ) as {
     createGatewayHandler(options: {
@@ -12,6 +12,8 @@ const { createGatewayHandler } = require(
         clientSecret: string
         allowAdmin: boolean
     }): RequestListener
+    createFaultHandler(): RequestListener
+    MAX_DELAY_MS: number
 }
 
 async function listen(server: Server): Promise<string> {
@@ -212,5 +214,110 @@ test('gateway keeps admin access private and rejects sensitive business bodies',
         await close(publicGateway)
         await close(adminGateway)
         await close(backend)
+    }
+})
+
+test('gateway waits for slow replies, drops on request, and forwards only the auth-presence marker', async () => {
+    test.setTimeout(45_000)
+    const recorded: Array<{ url?: string; headers: Record<string, unknown> }> =
+        []
+    const backend = createServer((req, res) => {
+        recorded.push({ url: req.url, headers: req.headers })
+        req.resume()
+        req.on('end', () => {
+            if (req.url === '/tmis-quote') {
+                setTimeout(() => {
+                    res.writeHead(200, { 'Content-Type': 'application/json' })
+                    res.end('{"slow":true}')
+                }, 15_000)
+                return
+            }
+            if (req.url === '/tmis-cancel') {
+                res.writeHead(200, { 'X-Pwt-Fault': 'drop' })
+                res.end()
+                return
+            }
+            res.writeHead(200, {
+                'Content-Type': 'application/json',
+                'X-Pwt-Internal': 'hidden',
+            })
+            res.end('{"ok":true}')
+        })
+    })
+    const backendUrl = await listen(backend)
+    const gateway = createServer(
+        createGatewayHandler({
+            backendUrl,
+            clientId: 'client',
+            clientSecret: 'simulated-fake-secret',
+            allowAdmin: true,
+        })
+    )
+    const url = await listen(gateway)
+    const post = (route: string, headers: Record<string, string> = {}) =>
+        fetch(`${url}${route}`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', ...headers },
+            body: JSON.stringify({ vin: 'PWT12345678901234' }),
+        })
+    try {
+        const capabilities = await (
+            await fetch(`${url}/__pwt/capabilities`)
+        ).json()
+        expect(capabilities).toEqual({
+            gateway: 'pwt-secure-gateway-v1',
+            faultListener: true,
+            maxDelayMs: MAX_DELAY_MS,
+        })
+        const withAuth = await post('/tmis-search', {
+            Authorization: 'Bearer fake-token',
+            'X-Pwt-Authorization-Present': 'false',
+        })
+        expect(withAuth.status).toBe(200)
+        expect(withAuth.headers.get('x-pwt-internal')).toBeNull()
+        await post('/tmis-search')
+        expect(
+            recorded.map((item) => item.headers['x-pwt-authorization-present'])
+        ).toEqual(['true', 'false'])
+        expect(JSON.stringify(recorded)).not.toContain('fake-token')
+        const started = Date.now()
+        const slow = await post('/tmis-quote')
+        expect(slow.status).toBe(200)
+        expect(await slow.json()).toEqual({ slow: true })
+        expect(Date.now() - started).toBeGreaterThanOrEqual(14_900)
+        await expect(post('/tmis-cancel')).rejects.toThrow()
+    } finally {
+        gateway.closeAllConnections()
+        await close(gateway)
+        await close(backend)
+    }
+})
+
+test('fault listener refuses tokens and exposes no other route', async () => {
+    const listener = createServer(createFaultHandler())
+    const url = await listen(listener)
+    try {
+        const token = await fetch(`${url}/tmis-token-fault`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ client_id: 'any', client_secret: 'any' }),
+        })
+        expect(token.status).toBe(401)
+        expect(await token.json()).toEqual({
+            errors: [{ code: '401', message: 'Token Authentication Failure' }],
+        })
+        for (const [method, route] of [
+            ['GET', '/tmis-token-fault'],
+            ['POST', '/tmis-search'],
+            ['GET', '/__admin/health'],
+            ['GET', '/__pwt/capabilities'],
+            ['POST', '/__admin/mappings'],
+        ]) {
+            const response = await fetch(`${url}${route}`, { method })
+            expect(response.status, `${method} ${route}`).toBe(501)
+            expect(await response.json()).toEqual({ error: 'not scripted' })
+        }
+    } finally {
+        await close(listener)
     }
 })

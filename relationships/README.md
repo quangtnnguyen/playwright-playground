@@ -22,6 +22,7 @@
 - uap-standard-proxy.proxy-runtime -> external:tmis-provider: token, search, quote, cancel; observed through simulator request journal.
 
 Prerequisites: P1, P2, P3, P4, P5, P6.
+Case prerequisites (checked only by the cases that need them): P7, P8, P9.
 
 ## Prerequisites per environment
 
@@ -35,4 +36,7 @@ Prerequisites: P1, P2, P3, P4, P5, P6.
 | P4 | TMIS endpoint and authentication origins point to the simulator | this repository | P4 | repoint | uap-standard-proxy.config-api |
 | P5 | Simulator is healthy and has default mappings | this repository | P5 | manual | - |
 | P6 | Contracts Routing runs in flow mode | .env.docker | P6 | manual | contracts-routing.api |
+| P7 | Mazda provider 14439473524072747789 and its link to lender 28894464156139754 (T002 cases) | cr-migrations | P7 | manual | contracts-routing.api |
+| P8 | TMISFAULT provider, endpoints, and integrator permission; token URL on the simulator fault listener; local stack hooks active (hook cases) | uap-migrations and fis-local docker_server.py | P8 | manual | uap-standard-proxy.config-api, contracts-routing.api |
+| P9 | Effective search timeout above 15 s and quote timeout above 11 s (time-budget cases) | fis-local compose | P9 | manual | contracts-routing.api |
 

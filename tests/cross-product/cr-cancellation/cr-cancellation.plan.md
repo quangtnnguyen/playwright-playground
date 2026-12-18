@@ -1,4 +1,6 @@
-# Contracts Routing cancellation through the TMIS simulator
+# Contracts Routing cancellation through the TMIS simulator (smoke suite)
+
+The pilot cases, re-expressed as a case table (`cr-cancellation.cases.ts`). They are not legacy requests; the legacy suites are `xr-519x-*.plan.md`.
 
 ## Preconditions
 
@@ -9,48 +11,34 @@
 - P5: The simulator is healthy and its default mappings are installed.
 - P6: Contracts Routing runs in flow mode, not `STUB_RESPONSE` mode.
 
-Each case uses a fresh synthetic VIN and correlation ID. The simulator fixture removes only that VIN's mappings and journal entries. Unreachable services, missing prerequisites, and a failed live-route probe are reported as blocked; stub mode is reported as a skip. Failures attach the redacted response, local logs, provider calls, and failing hop.
+Each case uses a fresh synthetic VIN and correlation ID and registers `happyPath()` (`simulator/tmis/scenarios.ts`: search finds `agreement()`, the quote refunds 250.00, the cancel is accepted) with the case's own changes. Every case checks the response contract, the outcome table, the echoed correlation ID, and the correlation ID forwarded to the provider. The report attaches `tmis-scenario.json` and `provider-calls.json`. Unreachable services, missing prerequisites, and a failed live-route probe are reported as blocked; stub mode is reported as a skip.
+
+**Cleanup (every case):** release this VIN's mappings and journal entries.
 
 ## 1. Cancellation outcomes
 
 ### TC-1.1 — Active agreement is cancelled
 
-**Preconditions:** P1–P6; active matching agreement and refund of 100.
+**Provider replies:** `happyPath()`.
 
-**Steps:** Register the scenario and send the cancellation request.
+**Request changes:** none.
 
-**Expected:** HTTP 200; `cancelled`, `CANCEL_CASE_CREATED`, `sent_succeeded`, `retryable: false`, and the echoed correlation ID. The transformed contract identifies the active agreement, the quote refund is `100.00`, and the reference is `PWT-CANCEL`. The simulator records search, quote, and cancel with the VIN and correlation ID; quote and cancel carry the matching agreement, product type, cancellation date, and odometer.
-
-**Cleanup:** Release this VIN's mappings and journal entries.
+**Expected:** `cancelled`, `CANCEL_CASE_CREATED`, `sent_succeeded`, `retryable: false`, reference `PWT-CANCEL`; the contract is agreement PWT00001 (Active), the refund is `250.00`. The simulator records search, quote, and cancel in that order; quote and cancel carry the VIN, agreement PWT00001 (VSA), odometer 40000, and cancel date 2026-10-01.
 
 ### TC-1.2 — Non-active agreement is not cancelled
 
-**Preconditions:** P1–P6; an Expired agreement whose expiry is after the cancellation date and a successful quote.
+**Provider replies:** search `found(agreement({ status: 'Expired' }))` (expires 2029-01-15, after the cancel date).
 
-**Steps:** Register the scenario and send the cancellation request.
-
-**Expected:** HTTP 200; `not_cancelled`, `STATUS_NOT_ACTIVE`, `not_sent`, `retryable: false`, and the echoed correlation ID. The transformed contract identifies the expired agreement and the quote refund is `100.00`. The simulator records search and a correctly transformed quote, with no cancel.
-
-**Cleanup:** Release this VIN's mappings and journal entries.
+**Expected:** `not_cancelled`, `STATUS_NOT_ACTIVE`, `not_sent`; contract mapped status Expired, refund `250.00`; search and quote only.
 
 ### TC-1.3 — Refund below the minimum is not cancelled
 
-**Preconditions:** P1–P6; an active matching agreement and a 0.99 refund.
+**Provider replies:** quote `refund(exact('0.99'))`.
 
-**Steps:** Register the scenario and send the cancellation request.
-
-**Expected:** HTTP 200; `not_cancelled`, `REFUND_BELOW_MINIMUM`, `not_sent`, `retryable: false`, and the echoed correlation ID. The transformed contract identifies the active agreement and the quote refund is `0.99`. The simulator records search and a correctly transformed quote, with no cancel.
-
-**Cleanup:** Release this VIN's mappings and journal entries.
+**Expected:** `not_cancelled`, `REFUND_BELOW_MINIMUM`, `not_sent`; refund `0.99`; search and quote only.
 
 ### TC-1.4 — Temporary provider error is retryable
 
-**Preconditions:** P1–P6; the provider search returns HTTP 503.
+**Provider replies:** search `httpError(503, 'Synthetic service unavailable')`.
 
-**Steps:** Register the scenario and send the cancellation request.
-
-**Expected:** HTTP 200; `retry_later`, `PROVIDER_TEMPORARY_ERROR`, `not_sent`, `retryable: true`, and the echoed correlation ID. Contract and quote are null; the simulator records search only.
-
-**Cleanup:** Release this VIN's mappings and journal entries.
-
-The provider hop forwards the correlation ID in `x-upstream-trace-id`, verified against the live simulator journal.
+**Expected:** `retry_later`, `PROVIDER_TEMPORARY_ERROR`, `not_sent`, `retryable: true`; contract and quote null; search only.
