@@ -4,6 +4,7 @@ import ts from 'typescript'
 import { test, expect } from '@fixtures'
 import { products } from '@products/registry'
 import { flowProducts, relationshipMap } from '@relationships/map'
+import { FLOW_TAGS } from '../cross-product/cr-cancellation/case-table'
 
 function specFiles(directory: string): string[] {
     if (!existsSync(directory)) return []
@@ -163,8 +164,113 @@ function casesFromText(file: string, text: string): DeclaredCase[] {
     return found
 }
 
+function unwrap(node: ts.Expression): ts.Expression {
+    return ts.isAsExpression(node) ||
+        ts.isSatisfiesExpression(node) ||
+        ts.isParenthesizedExpression(node)
+        ? unwrap(node.expression)
+        : node
+}
+
+function propertyName(item: ts.ObjectLiteralElementLike): string {
+    const name = item.name
+    if (!name) return ''
+    return ts.isIdentifier(name) ||
+        ts.isStringLiteralLike(name) ||
+        ts.isNumericLiteral(name)
+        ? name.text
+        : ''
+}
+
+/** Cases a `defineCaseTests` suite declares, read from its `<suite>.cases.ts` literals. */
+function caseTableFromText(
+    file: string,
+    text: string,
+    flowTags: readonly string[]
+): DeclaredCase[] {
+    const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true)
+    const exported = new Map<string, ts.Expression>()
+    for (const statement of source.statements) {
+        if (!ts.isVariableStatement(statement)) continue
+        for (const declaration of statement.declarationList.declarations) {
+            if (ts.isIdentifier(declaration.name) && declaration.initializer)
+                exported.set(
+                    declaration.name.text,
+                    unwrap(declaration.initializer)
+                )
+        }
+    }
+    const fail = (): never => {
+        throw new Error(`${file}: case table rows must use literals`)
+    }
+    const suiteTags = exported.get('suiteTags')
+    const sections = exported.get('sections')
+    const rows = exported.get('rows')
+    if (
+        !suiteTags ||
+        !ts.isArrayLiteralExpression(suiteTags) ||
+        !sections ||
+        !ts.isObjectLiteralExpression(sections) ||
+        !rows ||
+        !ts.isArrayLiteralExpression(rows)
+    )
+        fail()
+    const inherited = (suiteTags as ts.ArrayLiteralExpression).elements.map(
+        (element) => (ts.isStringLiteralLike(element) ? element.text : fail())
+    )
+    const numbered = new Set(
+        (sections as ts.ObjectLiteralExpression).properties.map((item) => {
+            if (
+                !ts.isPropertyAssignment(item) ||
+                !ts.isStringLiteralLike(unwrap(item.initializer))
+            )
+                fail()
+            return propertyName(item) || fail()
+        })
+    )
+    return (rows as ts.ArrayLiteralExpression).elements.map((element) => {
+        if (!ts.isObjectLiteralExpression(element)) return fail()
+        const fields = new Map<string, ts.Expression>()
+        for (const item of element.properties) {
+            if (ts.isPropertyAssignment(item))
+                fields.set(propertyName(item), unwrap(item.initializer))
+            else if (ts.isSpreadAssignment(item)) fail()
+        }
+        const literal = (name: string, required: boolean): string => {
+            const value = fields.get(name)
+            if (!value) return required ? fail() : ''
+            return ts.isStringLiteralLike(value) ? value.text : fail()
+        }
+        const id = literal('id', true)
+        const title = literal('title', true)
+        const purpose = literal('purpose', true)
+        const auth = literal('auth', false)
+        const section = id.match(/^TC-(\d+)\.\d+$/)?.[1] ?? ''
+        return {
+            title: `${id} — ${title}`,
+            tags: [
+                ...new Set([
+                    ...flowTags,
+                    ...inherited,
+                    `@${purpose}`,
+                    ...(auth ? ['@auth'] : []),
+                ]),
+            ],
+            sections: numbered.has(section) ? [section] : [],
+        }
+    })
+}
+
 function cases(file: string): DeclaredCase[] {
-    return casesFromText(file, readFileSync(file, 'utf8'))
+    const text = readFileSync(file, 'utf8')
+    const declared = casesFromText(file, text)
+    const table = file.replace(/\.spec\.ts$/, '.cases.ts')
+    if (!/\bdefineCaseTests\s*\(/.test(text) || !existsSync(table))
+        return declared
+    return [
+        ...declared,
+        ...caseTableFromText(table, readFileSync(table, 'utf8'), FLOW_TAGS),
+    ]
 }
 
 function groupingProblems(plan: string, declared: DeclaredCase[]): string[] {
@@ -258,6 +364,41 @@ test('plan grouping checks reject missing or mismatched numbered sections', () =
     expect(groupingProblems(plan, valid)).toEqual([])
     expect(groupingProblems(plan, missing)).not.toEqual([])
     expect(groupingProblems(plan, wrong)).not.toEqual([])
+})
+
+test('case table discovery reads literal rows with inherited tags and sections', () => {
+    const table = `
+        export const suiteTags = ['@xr-5200'] as const
+        export const sections = { 1: 'Cancel call', 2: 'Errors' } as const
+        export const rows: readonly CancellationCase[] = [
+            { id: 'TC-1.1', title: 'Accepted', purpose: 'smoke', ac: 'AC01', legacy: 'a', tmis: {}, expect: {} },
+            { id: 'TC-2.1', title: 'Rejected', purpose: 'regression', auth: 'missing-token', ac: 'AC02', legacy: 'b', tmis: {}, expect: {} },
+            { id: 'TC-3.1', title: 'Orphan', purpose: 'regression', ac: 'AC03', legacy: 'c', tmis: {}, expect: {} },
+        ]`
+    const declared = caseTableFromText('sample.cases.ts', table, ['@flow:x'])
+    expect(declared.map(({ title }) => title)).toEqual([
+        'TC-1.1 — Accepted',
+        'TC-2.1 — Rejected',
+        'TC-3.1 — Orphan',
+    ])
+    expect(declared[0].tags).toEqual(['@flow:x', '@xr-5200', '@smoke'])
+    expect(declared[1].tags).toContain('@auth')
+    expect(declared[1].sections).toEqual(['2'])
+    const plan =
+        '## 1. Cancel call\n### TC-1.1 — Accepted\n## 2. Errors\n### TC-2.1 — Rejected\n### TC-3.1 — Orphan\n'
+    expect(groupingProblems(plan, declared)).toEqual([
+        'TC-3.1: numbered plan section and describe group differ',
+    ])
+    for (const nonLiteral of [
+        "export const suiteTags = []\nexport const sections = { 1: 'A' }\nexport const rows = [{ id: ID, title: 'x', purpose: 'smoke' }]",
+        "export const suiteTags = []\nexport const sections = { 1: 'A' }\nexport const rows = [{ ...base, id: 'TC-1.1' }]",
+        "export const suiteTags = [TAG]\nexport const sections = { 1: 'A' }\nexport const rows = []",
+        "export const suiteTags = []\nexport const sections = { 1: 'A' }\nexport const rows = build()",
+    ]) {
+        expect(() =>
+            caseTableFromText('sample.cases.ts', nonLiteral, [])
+        ).toThrow('sample.cases.ts: case table rows must use literals')
+    }
 })
 
 test('flow tag checks require every involved product', () => {

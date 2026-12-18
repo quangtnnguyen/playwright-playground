@@ -1,5 +1,6 @@
 import type { APIRequestContext } from '@playwright/test'
 import { routeUrl } from '@config'
+import type { LocalLogEntry } from './cancellations.types'
 
 export interface LocalConfigSummary {
     table: string
@@ -26,12 +27,12 @@ export async function getLocalConfig(
 export async function getLocalLogs(
     context: APIRequestContext,
     correlationId: string
-): Promise<unknown[]> {
-    const query = new URLSearchParams({ correlationId })
+): Promise<LocalLogEntry[]> {
+    const query = new URLSearchParams({ limit: '200', correlationId })
     const response = await context.get(
         `${routeUrl('contracts-routing.api', '__local/logs')}?${query}`
     )
     if (!response.ok())
         throw new Error(`getLocalLogs failed (${response.status()})`)
-    return response.json() as Promise<unknown[]>
+    return response.json() as Promise<LocalLogEntry[]>
 }

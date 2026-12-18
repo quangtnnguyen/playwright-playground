@@ -8,7 +8,8 @@ import { cancellationRequest } from '@products/contracts-routing/data/cancellati
 import { assertStatus } from '@shared/assertions'
 import { requireRealAuth } from '@shared/auth/auth-mode'
 import { syntheticVin } from '@shared/ids'
-import { notActive } from '@simulator/tmis/scenarios'
+import { agreement, found } from '@simulator/tmis/replies'
+import { scenarioFor } from '@simulator/tmis/scenarios'
 
 test.describe(
     '1. Availability and authentication — Contracts Routing API smoke',
@@ -34,7 +35,13 @@ test.describe(
             await flowPreflight('cr-cancellation')
             await requireSimulator()
             await liveRouteProbe()
-            const scenario = await tmisScenario(notActive)
+            const scenario = await tmisScenario((vin) =>
+                scenarioFor(vin, {
+                    search: {
+                        firstPass: found(agreement({ status: 'Expired' })),
+                    },
+                })
+            )
             const context = await surfaceContext('contracts-routing.api', {
                 correlationId,
             })

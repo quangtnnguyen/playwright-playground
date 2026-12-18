@@ -39,7 +39,12 @@ export function renderRelationshipMap(): string {
                 `- ${cell(hop.caller)} -> ${cell(hop.callee)}: ${cell(hop.operation)}; observed through ${cell(hop.observable)}.`
             )
         }
-        lines.push('', `Prerequisites: ${flow.prerequisites.join(', ')}.`, '')
+        lines.push('', `Prerequisites: ${flow.prerequisites.join(', ')}.`)
+        if (flow.casePrerequisites.length)
+            lines.push(
+                `Case prerequisites (checked only by the cases that need them): ${flow.casePrerequisites.join(', ')}.`
+            )
+        lines.push('')
     }
     lines.push('## Prerequisites per environment', '')
     for (const [environment, prerequisites] of Object.entries(

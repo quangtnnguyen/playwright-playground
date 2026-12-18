@@ -22,6 +22,7 @@ services:
         ports:
             - '127.0.0.1:9080:8081'
             - '${SIM_HTTPS_BIND:-0.0.0.0}:${SIM_HTTPS_PORT:-9443}:8443'
+            - '${SIM_HTTPS_BIND:-0.0.0.0}:${SIM_FAULT_PORT:-8443}:8444'
         environment:
             SIM_KEYSTORE_PASSWORD: '${SIM_KEYSTORE_PASSWORD:?SIM_KEYSTORE_PASSWORD is required}'
             TMIS_SIM_CLIENT_ID: '${TMIS_SIM_CLIENT_ID:-mock-client}'

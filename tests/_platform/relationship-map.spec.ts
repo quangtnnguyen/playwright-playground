@@ -65,10 +65,14 @@ test('relationship flows have a tagged suite', () => {
             file.endsWith('.spec.ts')
         )
         expect(specs.length).toBeGreaterThan(0)
+        // Case-table suites inherit the flow tag from the suite's shared module.
+        const sources = readdirSync(directory).filter((file) =>
+            file.endsWith('.ts')
+        )
         expect(
-            specs.some((file) =>
+            sources.some((file) =>
                 readFileSync(path.join(directory, file), 'utf8').includes(
-                    `@flow:${flow.id}`
+                    `'@flow:${flow.id}'`
                 )
             )
         ).toBe(true)
