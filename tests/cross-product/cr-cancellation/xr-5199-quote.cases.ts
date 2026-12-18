@@ -1,0 +1,667 @@
+import {
+    agreement,
+    cancellation,
+    dropped,
+    errorList,
+    exact,
+    found,
+    httpError,
+    quote,
+    quoteFailed,
+    raw,
+    refund,
+    zeroRefund,
+} from '@simulator/tmis/replies'
+import {
+    CASE_VIN,
+    MAZDA_PROVIDER,
+    TODAY,
+    type CancellationCase,
+    type ExpectedOutcome,
+} from './case-table'
+
+export const suiteTags = ['@xr-5199'] as const
+
+export const sections = {
+    1: 'Rules before and after the quote',
+    3: 'Amounts',
+    4: 'Quote failures by tenant',
+    5: 'A quote with values and an error',
+    6: 'No retry',
+    8: "UAP's own error",
+    9: 'What reaches TMIS',
+    10: 'Zero refund reason',
+} as const
+
+/** A quote failure: quoted once, never cancelled. */
+function quoteFailure(expect: ExpectedOutcome): ExpectedOutcome {
+    return {
+        cancelCallStatus: 'not_sent',
+        calls: { quote: 1, cancel: 0 },
+        ...expect,
+    }
+}
+
+const retryTomorrow = {
+    outcome: 'retry_later',
+    reasonCode: 'PROVIDER_QUOTE_RETRY_24_HOURS',
+    message: 'Cannot quote at this time, please try again tomorrow.',
+} as const
+const notActiveQuoted = {
+    outcome: 'not_cancelled',
+    reasonCode: 'STATUS_NOT_ACTIVE',
+    calls: { quote: 1, cancel: 0 },
+} as const
+
+export const rows: readonly CancellationCase[] = [
+    // AC01 rules before and after the quote
+    {
+        id: 'TC-1.1',
+        title: 'Expired before the cancel date is not quoted',
+        purpose: 'regression',
+        ac: 'AC01',
+        legacy: 'XR-5199-AC01-quote-expired-before-the-cancel-date-is-not-quoted',
+        tmis: {
+            search: {
+                firstPass: found(
+                    agreement({
+                        status: 'Expired',
+                        expirationDate: '2026-09-30',
+                    })
+                ),
+            },
+        },
+        expect: {
+            outcome: 'not_cancelled',
+            reasonCode: 'EXPIRED_BEFORE_CANCEL_DATE',
+            quote: null,
+            calls: { quote: 0, cancel: 0 },
+        },
+    },
+    {
+        id: 'TC-1.2',
+        title: 'Expired on the cancel date is not quoted',
+        purpose: 'regression',
+        ac: 'AC01',
+        legacy: 'XR-5199-AC01-quote-expired-on-the-cancel-date-is-not-quoted',
+        tmis: {
+            search: {
+                firstPass: found(
+                    agreement({
+                        status: 'Expired',
+                        expirationDate: '2026-10-01',
+                    })
+                ),
+            },
+        },
+        expect: {
+            outcome: 'not_cancelled',
+            reasonCode: 'EXPIRED_BEFORE_CANCEL_DATE',
+            quote: null,
+            calls: { quote: 0, cancel: 0 },
+        },
+    },
+    {
+        id: 'TC-1.3',
+        title: 'Expired without an expiry date is quoted',
+        purpose: 'regression',
+        ac: 'AC01',
+        legacy: 'XR-5199-AC01-quote-expired-without-expiry-date-is-quoted',
+        tmis: {
+            search: {
+                firstPass: found(
+                    agreement({ status: 'Expired', expirationDate: undefined })
+                ),
+            },
+        },
+        expect: notActiveQuoted,
+    },
+    {
+        id: 'TC-1.4',
+        title: 'Expired after the cancel date is quoted, not cancelled',
+        purpose: 'regression',
+        ac: 'AC01',
+        legacy: 'XR-5199-AC01-quote-expired-after-the-cancel-date-is-quoted-not-cancelled',
+        tmis: {
+            search: {
+                firstPass: found(
+                    agreement({
+                        status: 'Expired',
+                        expirationDate: '2027-01-01',
+                    })
+                ),
+            },
+        },
+        expect: { ...notActiveQuoted, quote: { refundDue: '250.00' } },
+    },
+    {
+        id: 'TC-1.5',
+        title: 'Already cancelled takes the refund from the search',
+        purpose: 'regression',
+        ac: 'AC01',
+        legacy: 'XR-5199-AC01-quote-already-cancelled-takes-refund-from-the-search',
+        tmis: {
+            search: {
+                firstPass: found(
+                    agreement({
+                        status: 'Cancelled',
+                        cancellationDetails: cancellation(),
+                    })
+                ),
+            },
+        },
+        expect: {
+            outcome: 'not_cancelled',
+            reasonCode: 'ALREADY_CANCELLED',
+            calls: { quote: 0, cancel: 0 },
+            quote: { refundDue: '125.50', cancelFee: '25.00' },
+            contract: { providerCancelDate: '2026-09-01' },
+        },
+    },
+    {
+        id: 'TC-1.6',
+        title: 'Already cancelled without details leaves them null',
+        purpose: 'regression',
+        ac: 'AC01',
+        legacy: 'XR-5199-AC01-quote-already-cancelled-without-details-leaves-them-null',
+        tmis: {
+            search: { firstPass: found(agreement({ status: 'Cancelled' })) },
+        },
+        expect: {
+            outcome: 'not_cancelled',
+            reasonCode: 'ALREADY_CANCELLED',
+            calls: { quote: 0, cancel: 0 },
+            quote: null,
+            contract: { providerCancelDate: null },
+        },
+    },
+    {
+        id: 'TC-1.7',
+        title: 'Rejected status is not active',
+        purpose: 'regression',
+        ac: 'AC01',
+        legacy: 'XR-5199-AC01-quote-rejected-status-is-not-active',
+        tmis: {
+            search: { firstPass: found(agreement({ status: 'Rejected' })) },
+        },
+        expect: notActiveQuoted,
+    },
+    {
+        id: 'TC-1.8',
+        title: 'Unrecognised status is not active',
+        purpose: 'regression',
+        ac: 'AC01',
+        legacy: 'XR-5199-AC01-quote-unrecognised-status-is-not-active',
+        tmis: {
+            search: {
+                firstPass: found(agreement({ status: 'Pending Review' })),
+            },
+        },
+        expect: notActiveQuoted,
+    },
+    {
+        id: 'TC-1.9',
+        title: 'Not active with a refund under one dollar is status not active',
+        purpose: 'regression',
+        ac: 'AC01',
+        legacy: 'XR-5199-AC01-quote-not-active-with-refund-under-one-dollar-is-status-not-active',
+        tmis: {
+            search: {
+                firstPass: found(
+                    agreement({
+                        status: 'Expired',
+                        expirationDate: '2027-01-01',
+                    })
+                ),
+            },
+            quote: refund(exact('0.50')),
+        },
+        expect: { ...notActiveQuoted, quote: { refundDue: '0.50' } },
+    },
+    {
+        id: 'TC-1.10',
+        title: 'Refund 0.99 is below the minimum',
+        purpose: 'regression',
+        ac: 'AC01',
+        legacy: 'XR-5199-AC01-quote-refund-0-99-is-below-minimum',
+        tmis: { quote: refund(exact('0.99')) },
+        expect: {
+            outcome: 'not_cancelled',
+            reasonCode: 'REFUND_BELOW_MINIMUM',
+            quote: { refundDue: '0.99' },
+            calls: { quote: 1, cancel: 0 },
+        },
+    },
+    {
+        id: 'TC-1.11',
+        title: 'Refund 1.00 reaches the cancel',
+        purpose: 'smoke',
+        ac: 'AC01',
+        legacy: 'XR-5199-AC01-quote-refund-1-00-reaches-the-cancel',
+        tmis: { quote: refund(exact('1.00')) },
+        expect: {
+            outcome: 'cancelled',
+            reasonCode: 'CANCEL_CASE_CREATED',
+            quote: { refundDue: '1.00' },
+            calls: { quote: 1, cancel: 1 },
+        },
+    },
+    {
+        id: 'TC-1.12',
+        title: 'Refund 1.99 reaches the cancel',
+        purpose: 'regression',
+        ac: 'AC01',
+        legacy: 'XR-5199-AC01-quote-refund-1-99-reaches-the-cancel',
+        tmis: { quote: refund(exact('1.99')) },
+        expect: {
+            outcome: 'cancelled',
+            reasonCode: 'CANCEL_CASE_CREATED',
+            quote: { refundDue: '1.99' },
+            calls: { quote: 1, cancel: 1 },
+        },
+    },
+    // AC03 amounts
+    {
+        id: 'TC-3.1',
+        title: 'StoneEagle refund is the customer refund amount',
+        purpose: 'regression',
+        ac: 'AC03',
+        legacy: 'XR-5199-AC03-quote-stoneeagle-refund-is-customer-refund-amount',
+        tmis: {
+            quote: quote({
+                source: 'StoneEagle',
+                customerRefundAmount: 200,
+                totalCustomerRefund: 250,
+            }),
+        },
+        expect: { quote: { refundDue: '200.00' } },
+    },
+    {
+        id: 'TC-3.2',
+        title: 'StoneEagle without a customer refund falls back',
+        purpose: 'regression',
+        ac: 'AC03',
+        legacy: 'XR-5199-AC03-quote-stoneeagle-without-customer-refund-falls-back',
+        tmis: {
+            quote: quote({
+                source: 'StoneEagle',
+                customerRefundAmount: undefined,
+                totalCustomerRefund: 250,
+            }),
+        },
+        expect: { quote: { refundDue: '250.00' } },
+    },
+    {
+        id: 'TC-3.3',
+        title: 'Other source refund is the total customer refund',
+        purpose: 'regression',
+        ac: 'AC03',
+        legacy: 'XR-5199-AC03-quote-other-source-refund-is-total-customer-refund',
+        tmis: {
+            quote: quote({
+                source: 'Core',
+                customerRefundAmount: 200,
+                totalCustomerRefund: 250,
+            }),
+        },
+        expect: { quote: { refundDue: '250.00' } },
+    },
+    {
+        id: 'TC-3.4',
+        title: 'Returns fee, percent, and obligations',
+        purpose: 'regression',
+        ac: 'AC03',
+        legacy: 'XR-5199-AC03-quote-returns-fee-percent-and-obligations',
+        tmis: {},
+        expect: {
+            quote: {
+                refundDue: '250.00',
+                cancelFee: '25.00',
+                cancelPercent: '25.0',
+                providerObligation: '50.00',
+                dealerObligation: '100.00',
+            },
+        },
+    },
+    // AC04 quote failures, by tenant (T002 rows send the Mazda provider)
+    {
+        id: 'TC-4.1',
+        title: 'T001 HTTP 500 is retry tomorrow',
+        purpose: 'regression',
+        ac: 'AC04',
+        legacy: 'XR-5199-AC04-quote-t001-http-500-is-retry-tomorrow',
+        tmis: { quote: httpError(500) },
+        expect: quoteFailure(retryTomorrow),
+    },
+    {
+        id: 'TC-4.2',
+        title: 'T001 error 18 Host Response is retry tomorrow',
+        purpose: 'regression',
+        ac: 'AC04',
+        legacy: 'XR-5199-AC04-quote-t001-error-18-host-response-is-retry-tomorrow',
+        tmis: { quote: quoteFailed('18', 'VPP0018: Host Response') },
+        expect: quoteFailure(retryTomorrow),
+    },
+    {
+        id: 'TC-4.3',
+        title: 'T002 error 400 not inforce is retry tomorrow',
+        purpose: 'regression',
+        ac: 'AC04',
+        legacy: 'XR-5199-AC04-quote-t002-error-400-not-inforce-is-retry-tomorrow',
+        request: { providerId: MAZDA_PROVIDER },
+        requires: ['P7'],
+        tmis: { quote: quoteFailed('400', 'contract is not inforce') },
+        expect: quoteFailure(retryTomorrow),
+    },
+    {
+        id: 'TC-4.4',
+        title: 'T001 error 400 is a quote error',
+        purpose: 'regression',
+        ac: 'AC04',
+        legacy: 'XR-5199-AC04-quote-t001-error-400-is-a-quote-error',
+        tmis: { quote: quoteFailed('400', 'Synthetic quote error') },
+        expect: quoteFailure({
+            outcome: 'error',
+            reasonCode: 'PROVIDER_QUOTE_ERROR',
+            message: 'Synthetic quote error',
+        }),
+    },
+    {
+        id: 'TC-4.5',
+        title: 'T002 error 18 is a quote error',
+        purpose: 'regression',
+        ac: 'AC04',
+        legacy: 'XR-5199-AC04-quote-t002-error-18-is-a-quote-error',
+        request: { providerId: MAZDA_PROVIDER },
+        requires: ['P7'],
+        tmis: { quote: quoteFailed('18', 'VPP0018: Host Response') },
+        expect: quoteFailure({
+            outcome: 'error',
+            reasonCode: 'PROVIDER_QUOTE_ERROR',
+            message: 'VPP0018: Host Response',
+        }),
+    },
+    {
+        id: 'TC-4.6',
+        title: 'success false is a quote error',
+        purpose: 'regression',
+        ac: 'AC04',
+        legacy: 'XR-5199-AC04-quote-success-false-is-a-quote-error',
+        tmis: {
+            quote: quoteFailed(
+                'VPP0030',
+                'Odometer reading is less than the sale odometer'
+            ),
+        },
+        expect: quoteFailure({
+            outcome: 'error',
+            reasonCode: 'PROVIDER_QUOTE_ERROR',
+            message: 'Odometer reading is less than the sale odometer',
+        }),
+    },
+    {
+        id: 'TC-4.7',
+        title: 'T002 HTTP 500 is a temporary error',
+        purpose: 'regression',
+        ac: 'AC04',
+        legacy: 'XR-5199-AC04-quote-t002-http-500-is-temporary-error',
+        request: { providerId: MAZDA_PROVIDER },
+        requires: ['P7'],
+        tmis: { quote: httpError(500) },
+        expect: quoteFailure({
+            outcome: 'retry_later',
+            reasonCode: 'PROVIDER_TEMPORARY_ERROR',
+            message: 'Cannot quote at this time, please try again later.',
+        }),
+    },
+    {
+        id: 'TC-4.8',
+        title: 'HTTP 503 is a temporary error',
+        purpose: 'regression',
+        ac: 'AC04',
+        legacy: 'XR-5199-AC04-quote-http-503-is-temporary-error',
+        tmis: { quote: httpError(503, 'Synthetic service unavailable') },
+        expect: quoteFailure({
+            outcome: 'retry_later',
+            reasonCode: 'PROVIDER_TEMPORARY_ERROR',
+            messageIncludes: ['Synthetic service unavailable'],
+        }),
+    },
+    {
+        id: 'TC-4.9',
+        title: 'HTTP 408 is provider timeout',
+        purpose: 'regression',
+        ac: 'AC04',
+        legacy: 'XR-5199-AC04-quote-http-408-is-provider-timeout',
+        tmis: { quote: httpError(408) },
+        expect: quoteFailure({
+            outcome: 'retry_later',
+            reasonCode: 'PROVIDER_TIMEOUT',
+            message: 'Cannot quote at this time, please try again later.',
+        }),
+    },
+    {
+        id: 'TC-4.10',
+        title: 'HTTP 429 is rate limited',
+        purpose: 'regression',
+        ac: 'AC04',
+        legacy: 'XR-5199-AC04-quote-http-429-is-rate-limited',
+        tmis: { quote: httpError(429, 'Synthetic rate limit') },
+        expect: quoteFailure({
+            outcome: 'retry_later',
+            reasonCode: 'PROVIDER_RATE_LIMITED',
+            message: 'Synthetic rate limit',
+        }),
+    },
+    {
+        id: 'TC-4.11',
+        title: 'HTTP 401 is an authentication failure without a resend',
+        purpose: 'regression',
+        ac: 'AC04',
+        legacy: 'XR-5199-AC04-quote-http-401-is-auth-failure-without-resend',
+        tmis: { quote: httpError(401, 'Token Authentication Failure') },
+        expect: quoteFailure({
+            outcome: 'error',
+            reasonCode: 'PROVIDER_AUTH_FAILURE',
+            message: 'Token Authentication Failure',
+        }),
+    },
+    {
+        id: 'TC-4.12',
+        title: 'Other 4xx is a client error',
+        purpose: 'regression',
+        ac: 'AC04',
+        legacy: 'XR-5199-AC04-quote-other-4xx-is-client-error',
+        tmis: { quote: httpError(404, 'Synthetic not found') },
+        expect: quoteFailure({
+            outcome: 'error',
+            reasonCode: 'PROVIDER_CLIENT_ERROR',
+            message: 'Token Authentication Failure (HTTP 404)',
+        }),
+    },
+    {
+        id: 'TC-4.13',
+        title: 'Token failure is retry later',
+        purpose: 'regression',
+        ac: 'AC04',
+        legacy: 'XR-5199-AC04-quote-token-failure-is-retry-later',
+        hook: 'token-fault-quote',
+        tmis: {},
+        expect: {
+            outcome: 'retry_later',
+            reasonCode: 'PROVIDER_TOKEN_FAILURE',
+            cancelCallStatus: 'not_sent',
+            calls: { quote: 0, cancel: 0 },
+        },
+    },
+    {
+        id: 'TC-4.14',
+        title: 'T002 HTTP 400 not inforce is retry tomorrow',
+        purpose: 'regression',
+        ac: 'AC04',
+        legacy: 'XR-5199-AC04-quote-t002-http-400-not-inforce-is-retry-tomorrow',
+        request: { providerId: MAZDA_PROVIDER },
+        requires: ['P7'],
+        tmis: { quote: httpError(400, 'contract is not inforce') },
+        expect: quoteFailure(retryTomorrow),
+    },
+    {
+        id: 'TC-4.15',
+        title: 'Errors and no values is a quote error',
+        purpose: 'regression',
+        ac: 'AC04',
+        legacy: 'XR-5199-AC04-quote-errors-and-no-values-is-a-quote-error',
+        request: { providerId: MAZDA_PROVIDER },
+        requires: ['P7'],
+        tmis: {
+            quote: quote(
+                {
+                    totalCustomerRefund: undefined,
+                    customerRefundAmount: undefined,
+                    cancelFee: undefined,
+                    adminPortionAmount: undefined,
+                    dealerProfitRefundAmount: undefined,
+                },
+                errorList('VPP0018', 'Resource access exception has occured.')
+            ),
+        },
+        expect: quoteFailure({
+            outcome: 'error',
+            reasonCode: 'PROVIDER_QUOTE_ERROR',
+            message: 'Resource access exception has occured.',
+        }),
+    },
+    {
+        id: 'TC-4.16',
+        title: 'T001 error 18 with other text is a quote error',
+        purpose: 'regression',
+        ac: 'AC04',
+        legacy: 'XR-5199-AC04-quote-t001-error-18-other-text-is-a-quote-error',
+        tmis: {
+            quote: quoteFailed('18', 'Resource access exception has occured.'),
+        },
+        expect: quoteFailure({
+            outcome: 'error',
+            reasonCode: 'PROVIDER_QUOTE_ERROR',
+            message: 'Resource access exception has occured.',
+        }),
+    },
+    {
+        id: 'TC-4.17',
+        title: 'Dropped connection is a UAP error',
+        purpose: 'regression',
+        ac: 'AC04',
+        legacy: 'XR-5199-AC04-quote-dropped-connection-is-temporary-error',
+        tmis: { quote: dropped() },
+        expect: quoteFailure({
+            outcome: 'error',
+            reasonCode: 'UAP_ERROR',
+            messageIncludes: [
+                'The upstream server returned an invalid response',
+            ],
+        }),
+        rewritten:
+            'UAP answers the dropped connection with its own 502, and Contracts Routing treats a UAP-made quote failure of any status as UAP_ERROR; legacy expected PROVIDER_TEMPORARY_ERROR',
+    },
+    // AC05 a quote with values stays a quote when it also has an errors entry
+    {
+        id: 'TC-5.1',
+        title: 'Quote with values and an error reaches the cancel',
+        purpose: 'regression',
+        ac: 'AC05',
+        legacy: 'XR-5199-AC05-quote-with-values-and-an-error-reaches-the-cancel',
+        tmis: { quote: quote({}, errorList('18', 'Synthetic quote warning')) },
+        expect: {
+            outcome: 'cancelled',
+            reasonCode: 'CANCEL_CASE_CREATED',
+            quote: { refundDue: '250.00' },
+            calls: { quote: 1, cancel: 1 },
+        },
+    },
+    // AC06 no retry
+    {
+        id: 'TC-6.1',
+        title: 'Retry later is returned without retrying',
+        purpose: 'regression',
+        ac: 'AC06',
+        legacy: 'XR-5199-AC06-quote-retry-later-is-returned-without-retrying',
+        tmis: { quote: httpError(500) },
+        expect: quoteFailure({ outcome: 'retry_later', maxMs: 3000 }),
+    },
+    // AC08 UAP makes the error itself
+    {
+        id: 'TC-8.1',
+        title: 'UAP-made error is UAP_ERROR',
+        purpose: 'regression',
+        ac: 'AC08',
+        legacy: 'XR-5199-AC08-quote-uap-made-error-is-uap-error',
+        tmis: { quote: raw('<html>not json</html>') },
+        expect: quoteFailure({ outcome: 'error', reasonCode: 'UAP_ERROR' }),
+    },
+    // AC09 what reaches TMIS
+    {
+        id: 'TC-9.1',
+        title: 'Quote request reaches TMIS as the standard quote',
+        purpose: 'regression',
+        ac: 'AC09',
+        legacy: 'XR-5199-AC09-quote-request-reaches-tmis-as-the-standard-quote',
+        tmis: {},
+        expect: {
+            calls: { quote: 1 },
+            quoteBody: {
+                agreementCancelQuoteRequests: [
+                    {
+                        agreementNumber: 'PWT00001',
+                        odometer: 40000,
+                        receivedDate: TODAY,
+                        cancelDate: '2026-10-01',
+                        productType: 'VSA',
+                        calculationCode: '',
+                        reasonCode: '',
+                        reasonCodeDesc: '',
+                    },
+                ],
+                vin: CASE_VIN,
+                dealerNumber: 'PWT-DEALER',
+                userId: '',
+                caseNum: '',
+                sourceSystemCreatedBy: 'FIS',
+                userType: 'Lienholder',
+            },
+        },
+        rewritten:
+            'agreement PWT00001 and dealer PWT-DEALER replace V00000001 and D0001',
+    },
+    {
+        id: 'TC-9.2',
+        title: 'Null odometer is sent as null',
+        purpose: 'regression',
+        ac: 'AC09',
+        legacy: 'XR-5199-AC09-quote-null-odometer-is-sent-as-null',
+        request: { cancelOdometer: null },
+        tmis: {},
+        expect: {
+            calls: { quote: 1 },
+            quoteBody: { agreementCancelQuoteRequests: [{ odometer: null }] },
+        },
+    },
+    // AC10 zero refund reason
+    {
+        id: 'TC-10.1',
+        title: 'Zero refund reason is kept unchanged',
+        purpose: 'regression',
+        ac: 'AC10',
+        legacy: 'XR-5199-AC10-quote-zero-refund-reason-is-kept-unchanged',
+        tmis: { quote: zeroRefund() },
+        expect: {
+            outcome: 'not_cancelled',
+            reasonCode: 'REFUND_BELOW_MINIMUM',
+            calls: { quote: 1, cancel: 0 },
+            quote: { refundDue: '0.00' },
+            contract: {
+                resolutionDescription: 'Synthetic zero refund reason',
+                resolutionCode: 'active',
+            },
+        },
+    },
+]
