@@ -1,0 +1,313 @@
+'use strict'
+
+const http = require('node:http')
+const https = require('node:https')
+const fs = require('node:fs')
+const { createHash, timingSafeEqual } = require('node:crypto')
+
+const TOKEN = 'mock-tmis-token'
+const CAPABILITY = 'pwt-secure-gateway-v1'
+const MAX_BODY_BYTES = 1024 * 1024
+const sensitiveName = /authorization|cookie|secret|password|token|api[-_]?key/i
+
+function equal(left, right) {
+    if (typeof left !== 'string' || typeof right !== 'string') return false
+    const digest = (value) => createHash('sha256').update(value).digest()
+    return timingSafeEqual(digest(left), digest(right))
+}
+
+function sensitive(value, secret) {
+    if (Array.isArray(value))
+        return value.some((item) => sensitive(item, secret))
+    if (value && typeof value === 'object') {
+        return Object.entries(value).some(
+            ([key, item]) => sensitiveName.test(key) || sensitive(item, secret)
+        )
+    }
+    if (typeof value !== 'string') return false
+    return Boolean(
+        (secret && value.includes(secret)) ||
+        value.includes(TOKEN) ||
+        /Bearer\s+\S+/i.test(value) ||
+        /\beyJ[A-Za-z0-9_-]{10,}(?:\.[A-Za-z0-9_-]+){1,2}/.test(value) ||
+        /\b[\w-]*(?:secret|password|token|authorization|cookie|api[-_]?key)[\w-]*["']?\s*[:=]/i.test(
+            value
+        )
+    )
+}
+
+async function readBody(request) {
+    const chunks = []
+    let length = 0
+    for await (const chunk of request) {
+        length += chunk.length
+        if (length > MAX_BODY_BYTES) throw new Error('request too large')
+        chunks.push(chunk)
+    }
+    return Buffer.concat(chunks)
+}
+
+function headers(source, stripSensitive, secret) {
+    const result = {}
+    for (const [name, value] of Object.entries(source)) {
+        if (
+            value === undefined ||
+            /^(host|connection|content-length|transfer-encoding|accept-encoding)$/i.test(
+                name
+            ) ||
+            (stripSensitive &&
+                (sensitiveName.test(name) || sensitive(value, secret)))
+        )
+            continue
+        result[name] = Array.isArray(value) ? value.join(', ') : value
+    }
+    return result
+}
+
+function reply(response, status, body) {
+    response.writeHead(status, { 'Content-Type': 'application/json' })
+    response.end(JSON.stringify(body))
+}
+
+async function forward(backendUrl, route, method, requestHeaders, body) {
+    const options = {
+        method,
+        headers: requestHeaders,
+        signal: AbortSignal.timeout(10_000),
+    }
+    if (body.length && method !== 'GET' && method !== 'HEAD')
+        options.body = body
+    return fetch(new URL(route, backendUrl), options)
+}
+
+async function sendUpstream(response, upstream, stripSensitive) {
+    const outgoing = {}
+    for (const [name, value] of upstream.headers) {
+        if (
+            /^(content-length|content-encoding|transfer-encoding|connection)$/i.test(
+                name
+            ) ||
+            (stripSensitive && sensitiveName.test(name))
+        )
+            continue
+        outgoing[name] = value
+    }
+    response.writeHead(upstream.status, outgoing)
+    response.end(Buffer.from(await upstream.arrayBuffer()))
+}
+
+function createGatewayHandler({
+    backendUrl,
+    clientId,
+    clientSecret,
+    allowAdmin,
+}) {
+    return async (request, response) => {
+        try {
+            const url = new URL(request.url, 'http://localhost')
+            if (/%(?:2f|5c|25)/i.test(url.pathname)) {
+                reply(response, 404, { error: 'not found' })
+                return
+            }
+            const decodedPath = decodeURIComponent(url.pathname).replace(
+                /\\/g,
+                '/'
+            )
+            const isAdmin =
+                decodedPath === '/__admin' ||
+                decodedPath.startsWith('/__admin/')
+            const isPrivate =
+                decodedPath === '/__pwt' || decodedPath.startsWith('/__pwt/')
+            if (!allowAdmin && (isAdmin || isPrivate)) {
+                reply(response, 404, { error: 'not found' })
+                return
+            }
+            if (isPrivate) {
+                if (
+                    request.method === 'GET' &&
+                    url.pathname === '/__pwt/capabilities'
+                ) {
+                    reply(response, 200, { gateway: CAPABILITY })
+                    return
+                }
+                if (
+                    request.method === 'POST' &&
+                    url.pathname === '/__pwt/credentials'
+                ) {
+                    const input = JSON.parse(
+                        (await readBody(request)).toString()
+                    )
+                    const valid =
+                        equal(input.clientId, clientId) &&
+                        equal(input.clientSecret, clientSecret)
+                    reply(response, valid ? 200 : 409, { matches: valid })
+                    return
+                }
+                reply(response, 404, { error: 'not found' })
+                return
+            }
+            const body = await readBody(request)
+            if (isAdmin) {
+                if (
+                    [...url.searchParams].some(
+                        ([key, value]) =>
+                            sensitiveName.test(key) ||
+                            sensitive(value, clientSecret)
+                    )
+                ) {
+                    reply(response, 400, { error: 'sensitive request' })
+                    return
+                }
+                if (
+                    /^(POST|PUT|PATCH)$/.test(request.method) &&
+                    decodedPath.startsWith('/__admin/mappings')
+                ) {
+                    let mapping
+                    try {
+                        mapping = JSON.parse(body.toString())
+                    } catch {
+                        reply(response, 400, { error: 'invalid mapping' })
+                        return
+                    }
+                    if (sensitive(mapping, clientSecret)) {
+                        reply(response, 400, { error: 'sensitive mapping' })
+                        return
+                    }
+                }
+                const upstream = await forward(
+                    backendUrl,
+                    url.pathname + url.search,
+                    request.method,
+                    headers(request.headers, true, clientSecret),
+                    body
+                )
+                await sendUpstream(response, upstream, false)
+                return
+            }
+            if (url.pathname === '/tmis-token') {
+                let values = {}
+                let format = ''
+                if (request.method === 'POST') {
+                    const contentType = request.headers['content-type'] || ''
+                    if (contentType.includes('application/json')) {
+                        format = 'json'
+                        try {
+                            values = JSON.parse(body.toString())
+                        } catch {}
+                    } else if (
+                        contentType.includes(
+                            'application/x-www-form-urlencoded'
+                        )
+                    ) {
+                        format = 'form'
+                        values = Object.fromEntries(
+                            new URLSearchParams(body.toString())
+                        )
+                    }
+                }
+                const audit = await forward(
+                    backendUrl,
+                    '/tmis-token',
+                    'POST',
+                    { 'content-type': 'application/json' },
+                    Buffer.from(JSON.stringify({ format }))
+                )
+                if (!audit.ok) {
+                    reply(response, 502, { error: 'simulator unavailable' })
+                    return
+                }
+                if (
+                    !format ||
+                    !values ||
+                    typeof values !== 'object' ||
+                    !equal(values.client_id, clientId) ||
+                    !equal(values.client_secret, clientSecret)
+                ) {
+                    reply(response, 501, { error: 'not scripted' })
+                    return
+                }
+                reply(response, 200, {
+                    token_type: 'Bearer',
+                    expires_in: 3600,
+                    access_token: TOKEN,
+                    scope: 'API_Accesstoken',
+                })
+                return
+            }
+            if (
+                !allowAdmin &&
+                !['/tmis-search', '/tmis-quote', '/tmis-cancel'].includes(
+                    url.pathname
+                )
+            ) {
+                reply(response, 501, { error: 'not scripted' })
+                return
+            }
+            if (
+                sensitive(url.pathname, clientSecret) ||
+                [...url.searchParams].some(
+                    ([key, value]) =>
+                        sensitiveName.test(key) ||
+                        sensitive(value, clientSecret)
+                )
+            ) {
+                reply(response, 400, { error: 'sensitive request' })
+                return
+            }
+            if (body.length) {
+                if (
+                    !(request.headers['content-type'] || '').includes(
+                        'application/json'
+                    )
+                ) {
+                    reply(response, 415, { error: 'JSON required' })
+                    return
+                }
+                let data
+                try {
+                    data = JSON.parse(body.toString())
+                } catch {
+                    reply(response, 400, { error: 'invalid JSON' })
+                    return
+                }
+                if (sensitive(data, clientSecret)) {
+                    reply(response, 400, { error: 'sensitive request' })
+                    return
+                }
+            }
+            const upstream = await forward(
+                backendUrl,
+                url.pathname + url.search,
+                request.method,
+                headers(request.headers, true, clientSecret),
+                body
+            )
+            await sendUpstream(response, upstream, true)
+        } catch {
+            if (!response.headersSent)
+                reply(response, 502, { error: 'simulator unavailable' })
+            else response.destroy()
+        }
+    }
+}
+
+if (require.main === module) {
+    const clientId = process.env.TMIS_SIM_CLIENT_ID || 'mock-client'
+    const clientSecret = process.env.TMIS_SIM_CLIENT_SECRET || 'mock-secret'
+    const backendUrl = 'http://wiremock-secure:8080'
+    const common = { backendUrl, clientId, clientSecret }
+    const pfx = fs.readFileSync('/certs/tmis-sim.p12')
+    const passphrase = process.env.SIM_KEYSTORE_PASSWORD
+    if (!passphrase) throw new Error('SIM_KEYSTORE_PASSWORD is required')
+    http.createServer(
+        createGatewayHandler({ ...common, allowAdmin: true })
+    ).listen(8081, '0.0.0.0')
+    https
+        .createServer(
+            { pfx, passphrase },
+            createGatewayHandler({ ...common, allowAdmin: false })
+        )
+        .listen(8443, '0.0.0.0')
+}
+
+module.exports = { CAPABILITY, createGatewayHandler }

@@ -1,0 +1,46 @@
+name: coolkid-sim
+
+services:
+    wiremock-secure:
+        image: wiremock/wiremock:3.13.3
+        command:
+            - '--disable-banner'
+            - '--max-request-journal-entries'
+            - '10000'
+        healthcheck:
+            test:
+                [
+                    'CMD-SHELL',
+                    'curl -fsS http://localhost:8080/__admin/health >/dev/null || exit 1',
+                ]
+            interval: 5s
+            timeout: 3s
+            retries: 18
+
+    gateway:
+        image: node:24.21.0-alpine
+        ports:
+            - '127.0.0.1:9080:8081'
+            - '${SIM_HTTPS_BIND:-0.0.0.0}:${SIM_HTTPS_PORT:-9443}:8443'
+        environment:
+            SIM_KEYSTORE_PASSWORD: '${SIM_KEYSTORE_PASSWORD:?SIM_KEYSTORE_PASSWORD is required}'
+            TMIS_SIM_CLIENT_ID: '${TMIS_SIM_CLIENT_ID:-mock-client}'
+            TMIS_SIM_CLIENT_SECRET: '${TMIS_SIM_CLIENT_SECRET:-mock-secret}'
+        volumes:
+            - './certs:/certs:ro'
+            - './gateway.cjs:/app/gateway.cjs:ro'
+        command: ['node', '/app/gateway.cjs']
+        depends_on:
+            wiremock-secure:
+                condition: service_healthy
+        healthcheck:
+            test:
+                [
+                    'CMD',
+                    'node',
+                    '-e',
+                    "fetch('http://127.0.0.1:8081/__admin/health').then(r => { if (!r.ok) process.exit(1) }).catch(() => process.exit(1))",
+                ]
+            interval: 5s
+            timeout: 3s
+            retries: 18
