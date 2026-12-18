@@ -5,6 +5,7 @@ playwright-report/
 test-results/
 .test-runs/
 .seed-state/
+.parity/
 .auth/
 simulator/certs/
 .baseline/
