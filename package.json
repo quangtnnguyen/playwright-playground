@@ -1,24 +1,30 @@
 {
-  "name": "fis-proxy-api-tests",
+  "name": "coolkid-test-platform",
   "version": "1.0.0",
-  "description": "Playwright TypeScript API tests for fis-common-standard-proxy",
+  "description": "Playwright API, UI, and cross-product tests for CoolKid products",
   "scripts": {
-    "test": "playwright test",
-    "test:dev": "cross-env BASE_URL=http://localhost:5000 playwright test",
-    "test:uat": "playwright test",
-    "test:prod": "playwright test",
-    "test:headed": "playwright test --headed",
-    "report": "playwright show-report"
+    "test": "playwright test --pass-with-no-tests",
+    "test:platform": "playwright test --project=platform",
+    "test:smoke": "cross-env TEST_PURPOSE=smoke playwright test --pass-with-no-tests",
+    "test:flows": "playwright test --project=cross-product --pass-with-no-tests",
+    "seed": "playwright test --project=seed",
+    "seed:restore": "cross-env SEED_MODE=restore playwright test --project=seed",
+    "sim:certs": "node scripts/sim-certs.mjs",
+    "sim:up": "node scripts/sim-compose.mjs up",
+    "sim:down": "node scripts/sim-compose.mjs down",
+    "relationships:doc": "cross-env RELATIONSHIPS_DOC=write playwright test --project=platform -g \"relationship map document\"",
+    "report": "node scripts/open-latest-report.mjs"
   },
   "keywords": [],
   "author": "",
   "license": "ISC",
   "devDependencies": {
-    "@playwright/test": "^1.60.0",
+    "@playwright/test": "^1.64.0",
     "@types/node": "^25.7.0",
     "cross-env": "^10.1.0",
     "dotenv": "^17.4.2",
     "prettier": "3.8.3",
-    "typescript": "^6.0.3"
+    "typescript": "^6.0.3",
+    "wiremock-captain": "^4.1.3"
   }
 }

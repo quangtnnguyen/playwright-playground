@@ -1,8 +1,15 @@
 # Ignore artifacts:
 build
 coverage
+dist
+node_modules
+.seed-state/
+db-cleanup-scripts/
+relationships/README.md
 package.json
 package-lock.json
+yarn.lock
+pnpm-lock.yaml
 
 # Spec Kit scaffolding (managed and refreshed by the Specify CLI).
 # The project constitution stays formatted and checked.

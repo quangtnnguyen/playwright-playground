@@ -9,7 +9,12 @@
         "paths": {
             "@fixtures": ["fixtures/index.ts"],
             "@fixtures/*": ["fixtures/*"],
-            "@helpers/*": ["utils/*"]
+            "@config": ["config/index.ts"],
+            "@config/*": ["config/*"],
+            "@shared/*": ["shared/*"],
+            "@products/*": ["products/*"],
+            "@simulator/*": ["simulator/*"],
+            "@relationships/*": ["relationships/*"]
         },
         "outDir": "dist",
         "rootDir": ".",
