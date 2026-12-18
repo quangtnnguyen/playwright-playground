@@ -28,6 +28,8 @@ export const local: Environment = {
             baseUrl: 'http://localhost:8080',
             authMode: 'bypass',
             bypassToken: 'local',
+            // fis-local serves cr-api from a single-threaded HTTPServer (scripts/local/server.py).
+            serialRequests: true,
         },
         'express-recoveries.api': { available: false },
         'express-recoveries.web': { available: false },
@@ -57,6 +59,7 @@ export const local: Environment = {
         adminUrl: 'http://localhost:9080',
         httpsPort: 9443,
         httpsBind: '0.0.0.0',
+        faultPort: 8443,
         providerBaseUrl: 'https://host.docker.internal:9443',
         repointFrom: 'https://host.docker.internal:8443',
         autostart: true,

@@ -21,6 +21,7 @@ export type IdentityId =
     | 'uap-integrator-contracts-routing'
     | 'uap-config-reader'
     | 'transformer-admin'
+    | 'contracts-routing-no-cancel-scope'
 
 export interface ProductSurface {
     id: SurfaceId
@@ -87,6 +88,11 @@ export interface SurfaceBinding {
     authMode?: 'real' | 'bypass'
     identity?: IdentityId
     bypassToken?: string
+    /**
+     * The service answers one request at a time, so concurrent requests queue behind slow ones.
+     * Cross-product flows through it run on one worker.
+     */
+    serialRequests?: boolean
 }
 
 export interface CleanupTarget {
@@ -99,6 +105,7 @@ export interface SimulatorBinding {
     adminUrl: string
     httpsPort: number
     httpsBind: string
+    faultPort: number
     providerBaseUrl: string
     repointFrom: string
     autostart: boolean

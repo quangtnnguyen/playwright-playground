@@ -1,6 +1,7 @@
 import { request } from '@playwright/test'
 import { surfaceBinding } from '@config'
 import { surface, type SurfaceId } from '@products/registry'
+import { withSlot } from '@shared/http/serial-slot'
 
 export async function checkSurfaceHealth(id: SurfaceId): Promise<void> {
     const binding = surfaceBinding(id)
@@ -13,9 +14,11 @@ export async function checkSurfaceHealth(id: SurfaceId): Promise<void> {
     try {
         let response
         try {
-            response = await context.get(url, {
-                timeout: health.timeoutMs || 5000,
-            })
+            const get = () =>
+                context.get(url, { timeout: health.timeoutMs || 5000 })
+            response = binding.serialRequests
+                ? await withSlot(id, get)
+                : await get()
         } catch {
             throw new Error(`blocked by preflight: ${id} unreachable at ${url}`)
         }
