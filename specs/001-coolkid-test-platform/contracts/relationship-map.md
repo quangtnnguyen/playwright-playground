@@ -83,4 +83,4 @@ The file is generated and has three sections:
 
 1. **Relationships**: a table with ID, caller → callee, purpose, interface, status, environments, and covering flows.
 2. **Flows**: the ordered hops, and how each hop is observed.
-3. **Prerequisites per environment**: the prerequisite, owner, how it is verified, and the seed action or manual step.
+3. **Prerequisites per environment**: the prerequisite, owner, how it is verified, the seed action or manual step, and the product surfaces it needs.

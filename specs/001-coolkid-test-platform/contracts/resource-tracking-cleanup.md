@@ -11,6 +11,7 @@ trackResource(input: {
     id: string
     description: string     // no secrets, no personal data
     parent?: { type: string; id: string }   // for embedded resources (api-version, provider-endpoint inside api-config)
+    parentCandidates?: { type: 'api-config'; id: string; versionId: string }[]
     label?: string          // the existing spec-tag argument; defaults to the spec file's base name
 }): void
 
@@ -21,6 +22,10 @@ markCleaned(input: { product: ProductId; type: string; id: string }): void
     - Typed `create*` helpers always call `trackResource`. The old optional spec-tag argument is now only a label.
     - **Seed prerequisites**: resources created by the `seed` project in apply mode (label `seed-prerequisites`) are recorded, but left out of per-run scripts. Their cleanup path is `npm run seed:restore` ([seed-prerequisites.md](./seed-prerequisites.md#guarantees)).
     - A test that creates a resource with a raw call (the request under test, for example mapper TC-4.1) MUST call `trackResource` with the returned ID.
+- When onboarding returns an endpoint ID but parent lookup fails, the tracker may instead record
+  the bounded API/version candidates from that request. The generated script resolves the exact
+  endpoint among those candidates and refuses cleanup unless exactly one match exists; it never
+  guesses or deletes a candidate parent.
 - Typed `delete*` helpers call `markCleaned` after a 2xx or 404 response. A soft delete (the document persists) is **not** marked cleaned.
 - `runId`, `environment`, `testTitle`, and `createdAt` are added automatically from `TEST_RUN_ID`, `TEST_ENV`, and `test.info()`.
 - When the environment has `allowsDataChanges: false`, `trackResource` and the typed mutating helpers throw `Data changes are not allowed in <env>` (FR-009).
@@ -29,18 +34,21 @@ markCleaned(input: { product: ProductId; type: string; id: string }): void
 
 ## Cleanup strategies (per product)
 
-| Product              | Store                      | Types → collection (local prefix)                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
-| -------------------- | -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `uap-standard-proxy` | Mongo `fis-config`         | `provider` → `providers`; `integrator` → `integrators`; `api-config` → `apis` (removing it removes embedded versions and endpoints; embedded records are listed under their parent); `mapper-config` → `mapperConfigs`, with `mapper-snapshot` records listed under their parent mapper config (storage verified on first use; if snapshots turn out to have their own collection, add it here and in data-model.md) (prefix `''`). `onboardProvider` records the `provider` it creates. |
-| `transformer`        | Mongo `fis-config`         | `transformer` → `<prefix>transformers` (prefix `xtrans` in `local`; exact collection name verified on first use)                                                                                                                                                                                                                                                                                                                                                                         |
-| `contracts-routing`  | DynamoDB (migration-owned) | none: tests create nothing                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
-| `express-recoveries` | MySQL                      | defined when the product's surfaces join (generated SQL script)                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| Product              | Store                      | Types → collection (local prefix)                                                                                                                                                                                                                                                                                                          |
+| -------------------- | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `uap-standard-proxy` | Mongo `fis-config`         | `provider` → `providers`; `integrator` → `integrators`; `api-config` → `apis` (versions and endpoints are embedded); `mapper-config` → `mapperConfigs`; `mapper-snapshot` → `mapperConfigSnapshots` (separate collection, with `mapperConfigId` identifying its parent). `onboardProvider` records the `provider` it creates. Prefix `''`. |
+| `transformer`        | Mongo `fis-config`         | `transformer` → `<prefix>transformers` (prefix `xtrans-` in `local`, verified as `xtrans-transformers`).                                                                                                                                                                                                                                   |
+| `contracts-routing`  | DynamoDB (migration-owned) | none: tests create nothing                                                                                                                                                                                                                                                                                                                 |
+| `express-recoveries` | MySQL                      | defined when the product's surfaces join (generated SQL script)                                                                                                                                                                                                                                                                            |
 
-Deletion order within a script: mapper configs → API configs → integrators → providers → transformers. This preserves today's reference-safe order.
+Deletion order within a script: mapper snapshots → mapper configs → API configs → integrators → providers → transformers.
+
+Removing a mapper config also removes every snapshot whose `mapperConfigId` is that config's ID, including the initial snapshot automatically created by the API.
+When an embedded version or endpoint has a pre-existing parent, the script removes only the tracked child IDs from that parent instead of deleting the parent.
 
 ## Generated artifacts (`global-teardown.ts`)
 
-- The tracker events are reduced to resources still **needing cleanup**: created and not cleaned, including soft-deleted ones. Resources whose parent is cleaned are dropped.
+- The tracker events are reduced to resources still **needing cleanup**: created and not cleaned, including soft-deleted ones. Embedded resources whose parent is cleaned are dropped; separately stored snapshots are not.
 - The path is `db-cleanup-scripts/<env>/<product>/<yyyy-mm-dd>-<runId>.js`. There is one file per product per run, written only when that product has resources still needing cleanup. Files are never merged across runs (FR-028).
 - The console summary shows created / cleaned-in-suite / needing-script counts per product, then one line per script: `[cleanup] Created → db-cleanup-scripts/local/uap-standard-proxy/2026-12-17-<runId>.js (n resources)`.
 

@@ -1,3 +1,20 @@
+<!--
+Sync Impact Report
+Version: 2.0.0 -> 3.0.0
+Modified: III. Isolation & Data Hygiene on Shared Environments;
+IV. Typed, Reusable Product Layers; Security & Environment Constraints.
+Added sections: none.
+Removed sections: none.
+Follow-up: update AGENTS.md in the same change before merge; review this amendment and
+the feature plan's local MongoDB exception and Constitution Check. Declare the migrated
+proxy-routing identity exception for its surface and reconcile these suites and their plans
+(T131): tests/uap-standard-proxy/api/config-management/providers/delete-provider.spec.ts
+and tests/uap-standard-proxy/api/config-management/api-configs/delete-provider-api-endpoint.spec.ts.
+Complete safe origin restoration and the other outstanding convergence tasks; no existing
+test spec is exempt from its contract or live-validation requirements.
+Remove this report before committing the amendment.
+-->
+
 # CoolKid Test Platform Constitution
 
 ## Core Principles
@@ -74,7 +91,8 @@ drift.
 - Tests MUST NOT create or modify configuration owned by another process, such as configuration
   written by a product's migrations or onboarding. They MAY only verify it. Prerequisites that
   this repository may create or change are handled only by the separate, rerunnable seed step
-  (`npm run seed`), never by test runs.
+  (`npm run seed`), never by test runs. The local-only TMIS repoint exception in Principle IV
+  applies only to the explicitly selected prerequisite endpoints.
 - Every successful creation MUST be recorded with `trackResource()`, including creations made
   through typed clients and raw creates made by the request under test. Every created resource
   MUST have a cleanup path:
@@ -82,7 +100,8 @@ drift.
       guarded by an existence check and runs in reverse dependency order;
     - the per-run, per-product cleanup script that `global-teardown.ts` generates for resources still
       needing cleanup, including soft-deleted ones;
-    - or both.
+    - the scoped seed-restore operation in Principle IV for retained seed-owned integrators;
+    - or a combination of these paths.
 - Created-resource records and generated artifacts MUST be partitioned by environment, product,
   and run. They MUST NOT be merged across runs.
 - Spec files MUST be independent of each other and of execution order. Cases that share seeded
@@ -118,7 +137,19 @@ configuration that other teams own.
 
 - Setup, seeding, and cleanup calls MUST use the typed clients. Each endpoint MUST get a typed
   client (`*.requests.ts` plus `*.types.ts`, re-exported from the product's `api/index.ts`) before
-  specs depend on it.
+  specs depend on it, except for the following local seed operations:
+    - Seed restore MAY remove only API-identified, seed-owned UAP integrators whose IDs, seed-name
+      prefix, and configured client ID all match. This exception exists because the configuration
+      API has no integrator DELETE endpoint.
+    - The separate seed step MAY repoint only API-identified, active endpoints exclusively assigned
+      to TMIS when the API cannot provide the required atomic guard. It MUST back up the target
+      database first and guard each update against changed ownership and previous values.
+    - Both operations MUST verify the `fis-local` MongoDB target, remain restricted to `local`,
+      verify their results, and refuse uncertain targets or ownership. They MUST NOT be used by
+      ordinary test runs or generalized to shared or production environments.
+    - Repointing MUST preserve each endpoint's actual prior origins for safe restoration. When
+      those origins cannot be established, restoration MUST stop without guessing and require
+      recovery from a verified backup.
 - Typed `create*`, `get*`, and `update*` helpers MUST throw on non-2xx responses, stating the
   operation name and status. Typed mutating helpers MUST refuse to run in environments that do not
   allow data changes.
@@ -128,6 +159,9 @@ configuration that other teams own.
 - UI tests MUST interact with screens only through the product's page models. A change to a
   screen's layout MUST require changes in one page model, not in individual tests. Locators MUST
   prefer role, label, or `data-testid` over layout-dependent CSS or XPath.
+- When a UI page model detects an expired session, it MUST use the guarded session recovery and
+  resume safely. A role MAY be signed in again at most once per run; state-changing actions MUST
+  NOT be automatically replayed.
 
 Rationale: One typed layer per product removes duplicated request and selector code, keeps
 payload shapes in sync with each product, and makes setup failures immediately diagnosable.
@@ -191,23 +225,32 @@ Honest, categorized reporting ensures that a green-looking run always means what
 ## Security & Environment Constraints
 
 - **Identities**:
-    - Authentication MUST use OAuth2 client credentials per declared identity, through
-      `shared/auth/token-manager.ts` (cached per identity per worker).
-    - Each surface MUST use the identity declared for it. Credentials MUST NOT be shared across
-      products or surfaces, unless the identity registry explicitly declares a fallback.
+    - Machine authentication MUST use OAuth2 client credentials per declared identity, through
+      `shared/auth/token-manager.ts` (cached per identity per worker). UI roles MUST use their
+      declared sign-in method or the local bypass where applicable.
+    - Authenticated requests MUST use an identity declared for the surface. Alternative identities
+      for authorization cases or migration-parity cases MUST be explicitly declared for that
+      surface in the identity registry and explained in the relevant test plan. The migrated UAP
+      proxy-routing cases' config-admin identity is a parity exception pending that declaration.
+      Credentials MUST NOT be shared across products unless the registry explicitly declares a
+      fallback. No surface or product may reuse credentials implicitly.
     - Static or hand-pasted bearer tokens MUST NOT be committed or hardcoded. The only exception is
       the non-credential placeholder sent to bypass surfaces.
-- **Missing identities**: tests that need an identity MUST guard with `requireIdentity(<id>)`. It
-  skips with a reason naming the product and identity, and the run summary counts these skips.
+- **Missing identities**: tests that need an identity MUST guard with `requireIdentity(<id>)`.
+  Ordinary dependent tests MUST be skipped with a reason naming the product and identity. A
+  real-auth authentication or authorization case MUST instead be reported as blocked, naming the
+  missing identity, and the run MUST exit non-zero. The summary MUST count each outcome correctly.
 - **Auth and authorization cases**:
     - On surfaces with real sign-in, unauthenticated and unauthorized negative cases (401/403,
-      sign-in, role restriction) MUST run, and MUST NOT be skipped.
+      sign-in, role restriction) MUST run when their prerequisites are available, and MUST NOT be
+      skipped. A missing required identity is a blocker, not a pass or an allowed skip.
     - They MAY be skipped only through `requireRealAuth(<surface>)` on surfaces declared `bypass` in
       the selected environment, with the reason "real sign-in disabled".
     - Bypass MUST be declared only for the `local` environment. A bypass declaration in any other
       environment MUST cause the run to be refused.
 - **Secrets**:
-    - Credentials and environment values MUST live only in `.env` (gitignored) or a secret store.
+    - Credentials MUST come from a gitignored `.env`, process environment variables, or a secret
+      store. They MUST NOT be committed.
     - Tokens, client secrets, saved sign-in sessions (`.auth/`), and simulator keystores
       (`simulator/certs/`) MUST NOT be committed or logged. They MUST NOT appear in reports,
       attachments, cleanup scripts, or seed output.
@@ -269,4 +312,4 @@ Honest, categorized reporting ensures that a green-looking run always means what
     - Any justified deviation MUST be recorded in the plan's Complexity Tracking table, together with
       the simpler alternative that was rejected and why.
 
-**Version**: 2.0.0 | **Ratified**: 2026-12-17 | **Last Amended**: 2026-12-17
+**Version**: 3.0.0 | **Ratified**: 2026-12-17 | **Last Amended**: 2026-12-18

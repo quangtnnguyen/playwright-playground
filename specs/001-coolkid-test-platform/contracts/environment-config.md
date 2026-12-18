@@ -31,18 +31,20 @@ Rules:
 
 ## Identity provider and identities (FR-010)
 
-| Variable                                                         | Used by                                                                                                                                                                              | Legacy alias (credentials only)        |
-| ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------- |
-| `AUTH0_TOKEN_URL`                                                | provider `auth0-dev`                                                                                                                                                                 | `AUTH_URL`                             |
-| `AUTH0_AUDIENCE`                                                 | provider `auth0-dev`                                                                                                                                                                 | `AUTH_AUDIENCE`                        |
-| `UAP_CONFIG_CLIENT_ID`, `UAP_CONFIG_CLIENT_SECRET`               | identity `uap-config-admin` → UAP configuration API (`read:configs`, `write:configs`)                                                                                                | `AUTH_CLIENT_ID`, `AUTH_CLIENT_SECRET` |
-| `TRANSFORMER_CLIENT_ID`, `TRANSFORMER_CLIENT_SECRET`             | identity `transformer-admin` → Transformer API (`read:configs`, `write:configs`)                                                                                                     | `AUTH_CLIENT_ID`, `AUTH_CLIENT_SECRET` |
-| `UAP_CONFIG_READER_CLIENT_ID`, `UAP_CONFIG_READER_CLIENT_SECRET` | identity `uap-config-reader` → UAP configuration API (`read:configs` only). Used by the 403 "lacks `write:configs`" cases, which are skipped as a missing identity when it is unset. | —                                      |
-| `UAP_INTEGRATOR_CLIENT_ID`, `UAP_INTEGRATOR_CLIENT_SECRET`       | identity `uap-integrator-contracts-routing` → UAP proxy runtime. MUST be the client whose ID equals the `contracts-routing` integrator's `auth0Id`.                                  | —                                      |
+| Variable                                                         | Used by                                                                                                                                             | Legacy alias (credentials only)        |
+| ---------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| `AUTH0_TOKEN_URL`                                                | provider `auth0-dev`                                                                                                                                | `AUTH_URL`                             |
+| `AUTH0_AUDIENCE`                                                 | provider `auth0-dev`                                                                                                                                | `AUTH_AUDIENCE`                        |
+| `UAP_CONFIG_CLIENT_ID`, `UAP_CONFIG_CLIENT_SECRET`               | identity `uap-config-admin` → UAP configuration API (`read:configs`, `write:configs`)                                                               | `AUTH_CLIENT_ID`, `AUTH_CLIENT_SECRET` |
+| `TRANSFORMER_CLIENT_ID`, `TRANSFORMER_CLIENT_SECRET`             | identity `transformer-admin` → Transformer API (`read:configs`, `write:configs`)                                                                    | `AUTH_CLIENT_ID`, `AUTH_CLIENT_SECRET` |
+| `UAP_CONFIG_READER_CLIENT_ID`, `UAP_CONFIG_READER_CLIENT_SECRET` | identity `uap-config-reader` → UAP configuration API (`read:configs` only). The real-auth 403 cases are blocked when this identity is unset.        | —                                      |
+| `UAP_INTEGRATOR_CLIENT_ID`, `UAP_INTEGRATOR_CLIENT_SECRET`       | identity `uap-integrator-contracts-routing` → UAP proxy runtime. MUST be the client whose ID equals the `contracts-routing` integrator's `auth0Id`. | —                                      |
 
 The legacy aliases are declared explicitly per identity, so sharing is never implicit. Contracts Routing in `local` is a bypass surface: it needs no identity and sends `Authorization: Bearer local`.
 
-**Token request**: `POST <tokenUrl>`, body `{ client_id, client_secret, audience, grant_type: "client_credentials" }` (JSON for Auth0). The token is cached per identity per worker until 30 seconds before `expires_in`. A non-2xx response throws `Token request for <identity> failed (<status>)`, without the response body.
+The configuration API declares `uap-config-reader` as an alternative for authorization cases. The proxy runtime declares `uap-config-admin` as an alternative only for the two migrated routing cases that retained that identity for parity; its primary identity remains `uap-integrator-contracts-routing`. Surface contexts reject identities not declared for the surface.
+
+**Token request**: `POST <tokenUrl>`, body `{ client_id, client_secret, audience, grant_type: "client_credentials" }` (JSON for Auth0). An in-memory broker shares tokens across workers within a run, and each worker caches its token per identity and credential configuration. Concurrent acquisitions are coalesced; tokens refresh shortly before expiry. Failed acquisitions are throttled for 30 seconds per identity and configuration. Independent runs do not share tokens. A non-2xx response throws `Token request for <identity> failed (<status>)`, without the response body.
 
 ## Simulator and `fis-local` paths (FR-025a)
 
@@ -70,8 +72,8 @@ The legacy aliases are declared explicitly per identity, so sharing is never imp
 
 | Project                          | Requires                                                                                                                   |
 | -------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
-| `<product>-api` / `<product>-ui` | the addresses of the product's available surfaces                                                                          |
-| `cross-product`                  | the addresses of every surface in each eligible flow, plus the `SIM_*` settings                                            |
+| `<product>-api` / `<product>-ui` | the addresses of available surfaces in the selected layers and any selected flow prerequisites                             |
+| `cross-product`                  | the addresses of every surface in each eligible flow and its declared prerequisites, plus the `SIM_*` settings             |
 | `provider-simulator`             | `SIM_ADMIN_URL`, `SIM_PROVIDER_BASE_URL` (`SIM_KEYSTORE_PASSWORD` is checked only when a start is needed)                  |
 | `seed`                           | the configuration API address, the Contracts Routing address, `SIM_ADMIN_URL`, `SIM_PROVIDER_BASE_URL`, `SIM_REPOINT_FROM` |
 
@@ -89,7 +91,7 @@ The run is refused before any test executes on:
 
 These conditions do **not** refuse the run:
 
-- A missing identity: the affected tests are skipped with `missing identity <product>/<identity>: set <VARS>`.
+- A missing identity: affected tests are skipped with `missing identity <product>/<identity>: set <VARS>`, except real-auth authentication and authorization cases, which are reported as blocked.
 - An unreachable surface: preflight reports the product as blocked (see [run-summary.md](./run-summary.md)).
 
 ## Redaction

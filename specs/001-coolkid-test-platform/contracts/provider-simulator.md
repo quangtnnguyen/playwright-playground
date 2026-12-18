@@ -6,14 +6,14 @@
 
 `simulator/compose.yaml` (compose project `coolkid-sim`, independent of `fis-local`):
 
-| Item                   | Value                                                                                                                                                                                        |
-| ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Image                  | `wiremock/wiremock:3.13.3`                                                                                                                                                                   |
-| HTTP (admin + stubs)   | container `8080` → host `127.0.0.1:9080` (`SIM_ADMIN_URL`)                                                                                                                                   |
-| HTTPS (what UAP calls) | container `8443` → host `${SIM_HTTPS_BIND}:${SIM_HTTPS_PORT}` (default `0.0.0.0:9443`)                                                                                                       |
-| TLS                    | `--https-keystore /certs/tmis-sim.p12 --keystore-type PKCS12 --keystore-password ${SIM_KEYSTORE_PASSWORD} --key-manager-password ${SIM_KEYSTORE_PASSWORD}`, with `./certs` mounted read-only |
-| Other flags            | `--disable-banner --max-request-journal-entries 10000`                                                                                                                                       |
-| Readiness              | `GET ${SIM_ADMIN_URL}/__admin/health` → 200                                                                                                                                                  |
+| Item                   | Value                                                                                            |
+| ---------------------- | ------------------------------------------------------------------------------------------------ |
+| Images                 | `wiremock/wiremock:3.13.3` and `node:24.21.0-alpine` (gateway)                                   |
+| HTTP (admin + stubs)   | gateway `8081` → host `127.0.0.1:9080` (`SIM_ADMIN_URL`); WireMock remains internal              |
+| HTTPS (what UAP calls) | gateway `8443` → host `${SIM_HTTPS_BIND}:${SIM_HTTPS_PORT}` (default `0.0.0.0:9443`)             |
+| TLS                    | Gateway reads `/certs/tmis-sim.p12` with `SIM_KEYSTORE_PASSWORD`; `./certs` is mounted read-only |
+| WireMock flags         | `--disable-banner --max-request-journal-entries 10000`                                           |
+| Readiness              | `GET ${SIM_ADMIN_URL}/__admin/health` → 200 through the gateway                                  |
 
 **Certificate**: `npm run sim:certs` (`scripts/sim-certs.mjs`, Node built-ins only):
 
@@ -30,20 +30,21 @@ It never prints the key, and it keeps an existing keystore unless `--renew` is p
 - **Bounded bootstrap**: the `provider-simulator` setup project (dependency-only) checks `/__admin/health`.
     - If unhealthy and `SIM_AUTOSTART` is `true`, it runs `docker compose -f simulator/compose.yaml up -d --wait --wait-timeout 90` once, then checks again. If that start is needed and `SIM_KEYSTORE_PASSWORD` is unset, it fails with `blocked by provider-simulator: SIM_KEYSTORE_PASSWORD not set (needed to start the simulator)` instead. A run whose simulator is already healthy never needs the password.
     - When healthy, it upserts the default stubs.
+    - An already-running legacy WireMock without the secure gateway is refused without sending credentials or restarting it. When no other runs use the legacy `coolkid-sim-wiremock-1` container, stop that specific container before running `npm run sim:up`; the new Compose services do not own it.
     - On failure, the setup test fails with `blocked by provider-simulator: <reason>` (Docker not running, keystore missing, port in use). Only the projects that depend on it (`cross-product`) are blocked; every other project still runs (FR-037).
 - The container is detached and owned by the Docker engine, so no run ever stops it. Playwright `webServer` is deliberately **not** used: a `webServer` start-up failure aborts the whole run before test discovery, and killing a foreground `docker compose up` on Windows does not stop the container cleanly.
 
 ## TMIS routes served to UAP (HTTPS)
 
-| Route               | Match                                                                                              | Reply                                                                                                                               |
-| ------------------- | -------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| `POST /tmis-token`  | form body contains `client_id=${TMIS_SIM_CLIENT_ID}` and `client_secret=${TMIS_SIM_CLIENT_SECRET}` | `200 {"token_type":"Bearer","expires_in":3600,"access_token":"mock-tmis-token","scope":"API_Accesstoken"}` (default stub, fixed ID) |
-| `POST /tmis-search` | `$.vin == <vin>` **and** `$.coreSystems == ""` (first pass) or `"Y"` (second pass)                 | per scenario                                                                                                                        |
-| `POST /tmis-quote`  | `$.vin == <vin>`                                                                                   | per scenario                                                                                                                        |
-| `POST /tmis-cancel` | `$.vin == <vin>`                                                                                   | per scenario                                                                                                                        |
-| anything else       | —                                                                                                  | `501 {"error":"not scripted"}` (default stub, priority 100)                                                                         |
+| Route               | Match                                                                                                      | Reply                                                                                                                                 |
+| ------------------- | ---------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| `POST /tmis-token`  | form or JSON body contains `client_id=${TMIS_SIM_CLIENT_ID}` and `client_secret=${TMIS_SIM_CLIENT_SECRET}` | `200 {"token_type":"Bearer","expires_in":3600,"access_token":"mock-tmis-token","scope":"API_Accesstoken"}` (default stubs, fixed IDs) |
+| `POST /tmis-search` | `$.vin == <vin>` **and** `$.coreSystems == ""` (first pass) or `"Y"` (second pass)                         | per scenario                                                                                                                          |
+| `POST /tmis-quote`  | `$.vin == <vin>`                                                                                           | per scenario                                                                                                                          |
+| `POST /tmis-cancel` | `$.vin == <vin>`                                                                                           | per scenario                                                                                                                          |
+| anything else       | —                                                                                                          | `501 {"error":"not scripted"}` (default stub, priority 100)                                                                           |
 
-The token is fixed because UAP caches it for 30 minutes keyed by the endpoint's auth configuration. Scenario stubs use priority 1.
+The gateway validates credentials in memory and returns the fixed mock token because UAP caches it for 30 minutes. WireMock records only the token request's format and a 204 audit response; credential values and the token never enter its mappings or journal. Business requests with sensitive bodies are rejected, sensitive headers are stripped, and HTTPS rejects admin routes. Scenario stubs use priority 1.
 
 **Reply shapes (TMIS, before UAP transforms them)**:
 
@@ -74,19 +75,21 @@ interface TmisScenario {
 type TmisReply = { status: number; body: unknown }
 ```
 
-- Registration with one body pattern uses `wiremock-captain` (`register(..., { stubPriority: 1, requestBodyFeature: MatchesJsonPath })`), and the adapter verifies the returned mapping ID. Multi-pattern stubs (search: VIN **and** `coreSystems`) and all journal operations use admin REST calls. Every call checks `response.ok` and throws with the operation name and status.
+- Single-pattern stubs use wiremock-captain's request and response models, then a checked admin POST. Captain's `register()` does not expose `response.ok`, so the adapter sends the generated mapping itself. Multi-pattern stubs (search: VIN **and** `coreSystems`) and journal operations also use checked admin REST calls.
 - **Forbidden on the shared server**: `clearAll()`, `clearAllExceptDefault()`, `DELETE /__admin/mappings`, `DELETE /__admin/requests`, `POST /__admin/reset`. A `platform` self-check scans the source for them.
 - Canned builders (`simulator/tmis/scenarios.ts`) for the four spec-mandated cases:
 
-    | Builder                                    | Search                                                                | Quote                         | Cancel    | Expected Contracts Routing result                                           |
-    | ------------------------------------------ | --------------------------------------------------------------------- | ----------------------------- | --------- | --------------------------------------------------------------------------- |
-    | `activeWithRefund(vin, { refund = 100 })`  | Active `VSA` agreement matching the request (sale date, retail, name) | `totalCustomerRefund: refund` | `Success` | `cancelled` / `CANCEL_CASE_CREATED` / `sent_succeeded` / `retryable: false` |
-    | `notActive(vin, { status = 'Cancelled' })` | agreement with that status                                            | —                             | —         | `not_cancelled` / `STATUS_NOT_ACTIVE` / `not_sent` / `false`                |
-    | `refundBelowMinimum(vin)`                  | Active                                                                | `totalCustomerRefund: 0.99`   | —         | `not_cancelled` / `REFUND_BELOW_MINIMUM` / `not_sent` / `false`             |
-    | `providerError(vin, { status = 503 })`     | HTTP 503 with an error body                                           | —                             | —         | `retry_later` / `PROVIDER_TEMPORARY_ERROR` / `not_sent` / `true`            |
-    | `emptySearch(vin)` (probe)                 | `success: true`, no agreements, on both passes                        | —                             | —         | used only by the live-route probe                                           |
+    | Builder                                   | Search                                                                        | Quote                         | Cancel    | Expected Contracts Routing result                                           |
+    | ----------------------------------------- | ----------------------------------------------------------------------------- | ----------------------------- | --------- | --------------------------------------------------------------------------- |
+    | `activeWithRefund(vin, { refund = 100 })` | Active `VSA` agreement matching the request (sale date, retail, name)         | `totalCustomerRefund: refund` | `Success` | `cancelled` / `CANCEL_CASE_CREATED` / `sent_succeeded` / `retryable: false` |
+    | `notActive(vin, { status = 'Expired' })`  | agreement with that status and an expiration date after the cancellation date | normal quote                  | —         | `not_cancelled` / `STATUS_NOT_ACTIVE` / `not_sent` / `false`                |
+    | `refundBelowMinimum(vin)`                 | Active                                                                        | `totalCustomerRefund: 0.99`   | —         | `not_cancelled` / `REFUND_BELOW_MINIMUM` / `not_sent` / `false`             |
+    | `providerError(vin, { status = 503 })`    | HTTP 503 with an error body                                                   | —                             | —         | `retry_later` / `PROVIDER_TEMPORARY_ERROR` / `not_sent` / `true`            |
+    | `emptySearch(vin)` (probe)                | `success: true`, no agreements, on both passes                                | —                             | —         | used only by the live-route probe                                           |
 
     Contributors add a scenario by composing `replies.ts` builders in their test file. No simulator files change (SC-017).
+
+`Cancelled` is not used for the `STATUS_NOT_ACTIVE` case: the live Contracts Routing configuration skips the quote for that status and returns `ALREADY_CANCELLED`. An unexpired `Expired` agreement reaches the post-quote status gate.
 
 ## Fixtures (`fixtures/flow.fixture.ts`)
 
@@ -104,4 +107,4 @@ type TmisReply = { status: number; body: unknown }
 
 - VINs are unique per attempt (run ID, worker index, counter), so retries never see an earlier attempt's stubs or journal entries.
 - A test reads and removes only the journal entries for its own VIN.
-- The default stubs are upserted with fixed IDs, which is idempotent across concurrent runs.
+- The default stubs are upserted with fixed IDs and contain no credentials. A run whose configured mock credentials differ from the gateway is refused before changing mappings.
