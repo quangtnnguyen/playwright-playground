@@ -1,0 +1,32 @@
+# Contract: Case Prerequisites P7–P9
+
+Covers FR-023, FR-025, FR-026; research R5–R7. Declared in `relationships/map.ts` (`local` environment) and regenerated into `relationships/README.md`.
+
+## Map changes
+
+- `PrerequisiteId` gains `'P7' | 'P8' | 'P9'`.
+- `Flow` gains `casePrerequisites: PrerequisiteId[]`; `cr-cancellation` declares `['P7', 'P8', 'P9']`. The flow preflight keeps checking only `prerequisites` (P1–P6); case prerequisites run only for rows that require them.
+- Each prerequisite records its surfaces: P7 `contracts-routing.api`; P8 `uap-standard-proxy.config-api`, `contracts-routing.api`, the simulator; P9 `contracts-routing.api`, the simulator.
+
+## Checks (`shared/preflight/prerequisites.ts`, `checkPrerequisite(id, contexts)`)
+
+| ID  | Present when                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          | Blocked reason                                                                               |
+| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| P7  | `getLocalConfig()` items include `PROVIDER/14439473524072747789` and `LINK/PROVIDER#14439473524072747789#LENDER#28894464156139754`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    | `blocked by prerequisite P7: Mazda provider 14439473524072747789 or its lender link missing` |
+| P8  | (a) UAP provider with proxy code `TMISFAULT` exists; (b) TMISFAULT endpoints exist for `v1/search`, `v1/cancel/quotes`, `v1/cancel`; (c) integrator `contracts-routing` allows `TMISFAULT`; (d) every TMISFAULT token URL origin equals `settings.simulator.faultBaseUrl`; (e) `POST <faultProbeUrl>/tmis-token-fault` returns 401; (f) hook probe: fresh VIN, `happyPath()` registered, correlation `token-fault-search-pwt-<runId>-p8` → zero recorded searches (the hooks are active). Only `token-fault-*` rows also need the probe to answer `retry_later / PROVIDER_TOKEN_FAILURE` and are otherwise blocked with that reason; `voided-search` and `uap-reject-cancel` rows run | `blocked by prerequisite P8: <first failing part>`                                           |
+| P9  | Two parallel probes (fresh VINs): search `slow(15500, found(agreement({ status: 'Expired', expirationDate: '2026-09-30' })))` → `not_cancelled / EXPIRED_BEFORE_CANCEL_DATE`; quote `slow(11500, refund(exact('0.50')))` → `not_cancelled / REFUND_BELOW_MINIMUM`                                                                                                                                                                                                                                                                                                                                                                                                                     | `blocked by prerequisite P9: effective <search\|quote> timeout not above <15\|11> s`         |
+
+All reads use typed clients and declared identities (`uap-config-admin` for P8 (a)–(d)). Results are cached per worker; P8 (f) and P9 send business requests and therefore release their VIN mappings and journal entries like any case. A check that cannot run (surface unreachable, identity missing) reports `blocked by prerequisite Pn: unavailable (<cause>)`.
+
+## In-case hook guard
+
+After a hook row's request, if the simulator recorded the operation the hook diverts (token-fault: that operation; `uap-reject-cancel`: cancel), the case calls `markBlocked('blocked by prerequisite P8: local fault hook inactive')` instead of failing its assertions.
+
+## Excluded environment limitations
+
+These checks need capabilities `local` can never provide, so they are not case rows and are never reported as blocked (a permanent block would make every full run exit non-zero; Constitution VI, quality gate 4). Each is recorded in `traceability.md` with this status and note:
+
+| Legacy check                        | Traceability status               | Note                                                                                                                                              |
+| ----------------------------------- | --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| XR-5200 AC04 lender without address | `excluded`                        | `lender without address needs a migration-written lender; not configurable locally`                                                               |
+| XR-5201 AC12 metrics ("counted")    | `migrated` (the AC12 request row) | `metrics part of the AC not migrated: the legacy request asserts logs only ("Metrics are not tested here"), and metrics are not readable locally` |
