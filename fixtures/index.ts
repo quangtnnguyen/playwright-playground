@@ -1,6 +1,9 @@
-/**
- * Barrel export for all test fixtures.
- * Use in spec files:
- *   import { test, expect } from '../fixtures';
- */
-export { test, expect } from './api-request.fixture'
+import { mergeTests } from '@playwright/test'
+import { test as apiTest } from './api.fixture'
+import { test as uiTest } from './ui.fixture'
+import { test as flowTest } from './flow.fixture'
+
+export const test = mergeTests(apiTest, uiTest, flowTest)
+export { expect } from '@playwright/test'
+export { disposeSurfaceContexts } from './api.fixture'
+export { releaseScenarios } from './flow.fixture'
