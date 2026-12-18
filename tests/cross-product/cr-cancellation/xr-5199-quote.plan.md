@@ -1,0 +1,198 @@
+# XR-5199 — TMIS refund quote
+
+Migrated from the legacy Postman folder XR-5199 (`legacy-requests.txt`). Cases are rows in `xr-5199-quote.cases.ts`. Traceability: `traceability.md` § XR-5199.
+
+## Preconditions
+
+- P1–P6 (see `cr-cancellation.plan.md`).
+- **T002 cases** (TC-4.3, TC-4.5, TC-4.7, TC-4.14, TC-4.15) send the Mazda provider `14439473524072747789`, whose tenant (T002) comes from the provider configuration. They need P7 (the Mazda provider and its link to lender `28894464156139754` in Contracts Routing); without it they are reported as blocked.
+- TC-4.13 uses a local stack hook and needs P8; without it it is reported as blocked.
+- Unless a case says otherwise, the provider replies are `happyPath()`: search finds `agreement()` (PWT00001, VSA, Active, expires 2029-01-15), the quote refunds 250.00 (fee 25.00, 25.0 percent, admin 50.00, dealer 100.00), and the cancel is accepted. The cancel date is 2026-10-01.
+- A **quote failure** below is quoted once and never cancelled (`not_sent`, one quote call, no cancel call).
+- Exact decimal amounts such as `0.50` are sent with `exact()` so their JSON text is kept.
+
+Every case uses a fresh synthetic VIN and correlation ID and checks the response contract, the outcome table, the echoed correlation ID, and the correlation ID forwarded on every provider call. Reports attach `tmis-scenario.json` and `provider-calls.json`.
+
+**Cleanup (every case):** release this VIN's simulator mappings and journal entries.
+
+## 1. Rules before and after the quote
+
+### TC-1.1 — Expired before the cancel date is not quoted
+
+**Provider replies:** search agreement Expired, expires 2026-09-30. **Expected:** `not_cancelled`, `EXPIRED_BEFORE_CANCEL_DATE`, quote null, no quote or cancel call.
+
+### TC-1.2 — Expired on the cancel date is not quoted
+
+**Provider replies:** search agreement Expired, expires 2026-10-01. **Expected:** as TC-1.1.
+
+### TC-1.3 — Expired without an expiry date is quoted
+
+**Provider replies:** search agreement Expired without `expirationDate`. **Expected:** `not_cancelled`, `STATUS_NOT_ACTIVE`, one quote, no cancel.
+
+### TC-1.4 — Expired after the cancel date is quoted, not cancelled
+
+**Provider replies:** search agreement Expired, expires 2027-01-01. **Expected:** `STATUS_NOT_ACTIVE`, refund `250.00`, one quote, no cancel.
+
+### TC-1.5 — Already cancelled takes the refund from the search
+
+**Provider replies:** search agreement Cancelled with `cancellation()` details. **Expected:** `not_cancelled`, `ALREADY_CANCELLED`, no quote or cancel call; refund `125.50`, fee `25.00`, provider cancel date 2026-09-01.
+
+### TC-1.6 — Already cancelled without details leaves them null
+
+**Provider replies:** search agreement Cancelled without details. **Expected:** `ALREADY_CANCELLED`, no quote or cancel call; quote null, provider cancel date null.
+
+### TC-1.7 — Rejected status is not active
+
+**Provider replies:** search agreement Rejected. **Expected:** `STATUS_NOT_ACTIVE`, one quote, no cancel.
+
+### TC-1.8 — Unrecognised status is not active
+
+**Provider replies:** search agreement `Pending Review`. **Expected:** `STATUS_NOT_ACTIVE`, one quote, no cancel.
+
+### TC-1.9 — Not active with a refund under one dollar is status not active
+
+**Provider replies:** search agreement Expired, expires 2027-01-01; quote `refund(exact('0.50'))`. **Expected:** `STATUS_NOT_ACTIVE` (not the minimum), refund `0.50`.
+
+### TC-1.10 — Refund 0.99 is below the minimum
+
+**Provider replies:** quote `refund(exact('0.99'))`. **Expected:** `not_cancelled`, `REFUND_BELOW_MINIMUM`, refund `0.99`, no cancel.
+
+### TC-1.11 — Refund 1.00 reaches the cancel
+
+**Provider replies:** quote `refund(exact('1.00'))`. **Expected:** `cancelled`, `CANCEL_CASE_CREATED`, refund `1.00`, one quote and one cancel.
+
+### TC-1.12 — Refund 1.99 reaches the cancel
+
+**Provider replies:** quote `refund(exact('1.99'))`. **Expected:** `cancelled`, refund `1.99`, one quote and one cancel.
+
+## 2. Configured minimum
+
+No cases: the minimum comes from configuration (out of scope, see `traceability.md`).
+
+## 3. Amounts
+
+### TC-3.1 — StoneEagle refund is the customer refund amount
+
+**Provider replies:** quote source StoneEagle, customer refund 200, total 250. **Expected:** refund `200.00`.
+
+### TC-3.2 — StoneEagle without a customer refund falls back
+
+**Provider replies:** quote source StoneEagle without `customerRefundAmount`, total 250. **Expected:** refund `250.00`.
+
+### TC-3.3 — Other source refund is the total customer refund
+
+**Provider replies:** quote source Core, customer refund 200, total 250. **Expected:** refund `250.00`.
+
+### TC-3.4 — Returns fee, percent, and obligations
+
+**Expected:** refund `250.00`, fee `25.00`, percent `25.0`, provider obligation `50.00`, dealer obligation `100.00`.
+
+## 4. Quote failures by tenant
+
+Retry tomorrow below is `retry_later`, `PROVIDER_QUOTE_RETRY_24_HOURS`, message `Cannot quote at this time, please try again tomorrow.`
+
+### TC-4.1 — T001 HTTP 500 is retry tomorrow
+
+**Provider replies:** quote `httpError(500)`. **Expected:** quote failure, retry tomorrow.
+
+### TC-4.2 — T001 error 18 Host Response is retry tomorrow
+
+**Provider replies:** quote `quoteFailed('18', 'VPP0018: Host Response')`. **Expected:** quote failure, retry tomorrow.
+
+### TC-4.3 — T002 error 400 not inforce is retry tomorrow
+
+T002 (P7). **Provider replies:** quote `quoteFailed('400', 'contract is not inforce')`. **Expected:** quote failure, retry tomorrow.
+
+### TC-4.4 — T001 error 400 is a quote error
+
+**Provider replies:** quote `quoteFailed('400', 'Synthetic quote error')`. **Expected:** quote failure, `error`, `PROVIDER_QUOTE_ERROR`, message `Synthetic quote error`.
+
+### TC-4.5 — T002 error 18 is a quote error
+
+T002 (P7). **Provider replies:** quote `quoteFailed('18', 'VPP0018: Host Response')`. **Expected:** quote failure, `PROVIDER_QUOTE_ERROR`, message `VPP0018: Host Response`.
+
+### TC-4.6 — success false is a quote error
+
+**Provider replies:** quote `quoteFailed('VPP0030', 'Odometer reading is less than the sale odometer')`. **Expected:** quote failure, `PROVIDER_QUOTE_ERROR`, that message.
+
+### TC-4.7 — T002 HTTP 500 is a temporary error
+
+T002 (P7). **Provider replies:** quote `httpError(500)`. **Expected:** quote failure, `retry_later`, `PROVIDER_TEMPORARY_ERROR`, message `Cannot quote at this time, please try again later.`
+
+### TC-4.8 — HTTP 503 is a temporary error
+
+**Provider replies:** quote `httpError(503, 'Synthetic service unavailable')`. **Expected:** quote failure, `PROVIDER_TEMPORARY_ERROR`, the message includes the TMIS text.
+
+### TC-4.9 — HTTP 408 is provider timeout
+
+**Provider replies:** quote `httpError(408)`. **Expected:** quote failure, `retry_later`, `PROVIDER_TIMEOUT`, the later-retry message.
+
+### TC-4.10 — HTTP 429 is rate limited
+
+**Provider replies:** quote `httpError(429, 'Synthetic rate limit')`. **Expected:** quote failure, `retry_later`, `PROVIDER_RATE_LIMITED`, message `Synthetic rate limit`.
+
+### TC-4.11 — HTTP 401 is an authentication failure without a resend
+
+**Provider replies:** quote `httpError(401, 'Token Authentication Failure')`. **Expected:** quote failure, `error`, `PROVIDER_AUTH_FAILURE`, message `Token Authentication Failure`.
+
+### TC-4.12 — Other 4xx is a client error
+
+**Provider replies:** quote `httpError(404, 'Synthetic not found')`. **Expected:** quote failure, `error`, `PROVIDER_CLIENT_ERROR`, message `Token Authentication Failure (HTTP 404)`.
+
+### TC-4.13 — Token failure is retry later
+
+**Hook:** correlation ID prefix `token-fault-quote-` sends the quote to TMISFAULT, whose token request is refused (needs P8). **Expected:** `retry_later`, `PROVIDER_TOKEN_FAILURE`, `not_sent`, no quote or cancel at the simulator.
+
+### TC-4.14 — T002 HTTP 400 not inforce is retry tomorrow
+
+T002 (P7). **Provider replies:** quote `httpError(400, 'contract is not inforce')`. **Expected:** quote failure, retry tomorrow.
+
+### TC-4.15 — Errors and no values is a quote error
+
+T002 (P7). **Provider replies:** quote `success: true` without refund, fee, or obligations, and an errors entry VPP0018 `Resource access exception has occured.` **Expected:** quote failure, `PROVIDER_QUOTE_ERROR`, that message.
+
+### TC-4.16 — T001 error 18 with other text is a quote error
+
+**Provider replies:** quote `quoteFailed('18', 'Resource access exception has occured.')`. **Expected:** quote failure, `PROVIDER_QUOTE_ERROR`, that message.
+
+### TC-4.17 — Dropped connection is a UAP error
+
+**Provider replies:** quote `dropped()`. **Expected:** quote failure, `error`, `UAP_ERROR`, the message includes `The upstream server returned an invalid response`. _Rewritten:_ UAP answers the dropped connection with its own 502, and Contracts Routing treats a UAP-made quote failure of any status as final `UAP_ERROR`; the legacy check expected `PROVIDER_TEMPORARY_ERROR`.
+
+## 5. A quote with values and an error
+
+### TC-5.1 — Quote with values and an error reaches the cancel
+
+**Provider replies:** the standard quote with an errors entry `18 Synthetic quote warning`. **Expected:** `cancelled`, `CANCEL_CASE_CREATED`, refund `250.00`, one quote and one cancel.
+
+## 6. No retry
+
+### TC-6.1 — Retry later is returned without retrying
+
+**Provider replies:** quote `httpError(500)`. **Expected:** quote failure, `retry_later`, answered within 3 s, exactly one quote call.
+
+## 7. Tenant from configuration
+
+No separate cases: the T002 cases in section 4 send the Mazda provider and rely on its configured tenant.
+
+## 8. UAP's own error
+
+### TC-8.1 — UAP-made error is UAP_ERROR
+
+**Provider replies:** quote `raw('<html>not json</html>')`: UAP's response transformer fails. **Expected:** quote failure, `error`, `UAP_ERROR`.
+
+## 9. What reaches TMIS
+
+### TC-9.1 — Quote request reaches TMIS as the standard quote
+
+**Expected:** one quote whose body has one request for agreement PWT00001 (odometer 40000, received today, cancel date 2026-10-01, VSA, empty calculation code, reason code, and description), the case VIN, dealer PWT-DEALER, empty user ID and case number, source `FIS`, and user type `Lienholder`. _Rewritten:_ agreement PWT00001 and dealer PWT-DEALER replace V00000001 and D0001.
+
+### TC-9.2 — Null odometer is sent as null
+
+**Request changes:** cancel odometer null. **Expected:** the quote request's odometer is null.
+
+## 10. Zero refund reason
+
+### TC-10.1 — Zero refund reason is kept unchanged
+
+**Provider replies:** quote `zeroRefund()` (refund 0, reason `Synthetic zero refund reason`). **Expected:** `not_cancelled`, `REFUND_BELOW_MINIMUM`, refund `0.00`, one quote, no cancel; contract resolution description `Synthetic zero refund reason`, resolution code `active`.
