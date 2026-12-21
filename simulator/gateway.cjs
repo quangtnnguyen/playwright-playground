@@ -1,22 +1,24 @@
 'use strict'
 
 /**
- * Loopback-guarded gateway in front of WireMock for the TMIS simulator.
- * - Business routes /tmis-search, /tmis-quote, /tmis-cancel are forwarded with the
- *   `x-pwt-authorization-present` marker (never the Authorization value).
+ * Loopback-guarded gateway in front of WireMock for the simulated providers.
+ * - One route table (provider-routes.cjs) drives every provider: its business routes are
+ *   forwarded with the `x-pwt-authorization-present` marker (never the Authorization value),
+ *   and its token endpoint is answered here with the provider's own credentials.
  * - A WireMock reply carrying `X-Pwt-Fault: drop` closes the connection without an answer;
  *   every `X-Pwt-*` header is stripped in both directions. Delayed replies up to
  *   MAX_DELAY_MS are awaited.
- * - The fault listener (container port 8444, published on SIM_FAULT_PORT) answers
- *   POST /tmis-token-fault with 401 and anything else with 501: the TMISFAULT provider's token URL.
+ * - The fault listener (container port 8444, published on SIM_FAULT_PORT) answers POST to each
+ *   provider's `faultTokenPath` (for TMIS, /tmis-token-fault: the TMISFAULT provider's token
+ *   URL) with 401 and anything else with 501.
  */
 
 const http = require('node:http')
 const https = require('node:https')
 const fs = require('node:fs')
 const { createHash, timingSafeEqual } = require('node:crypto')
+const { PROVIDER_ROUTES, providersFromEnv } = require('./provider-routes.cjs')
 
-const TOKEN = 'mock-tmis-token'
 const CAPABILITY = 'pwt-secure-gateway-v1'
 const MAX_BODY_BYTES = 1024 * 1024
 const UPSTREAM_TIMEOUT_MS = 60_000
@@ -32,18 +34,17 @@ function equal(left, right) {
     return timingSafeEqual(digest(left), digest(right))
 }
 
-function sensitive(value, secret) {
+function sensitive(value, secrets) {
     if (Array.isArray(value))
-        return value.some((item) => sensitive(item, secret))
+        return value.some((item) => sensitive(item, secrets))
     if (value && typeof value === 'object') {
         return Object.entries(value).some(
-            ([key, item]) => sensitiveName.test(key) || sensitive(item, secret)
+            ([key, item]) => sensitiveName.test(key) || sensitive(item, secrets)
         )
     }
     if (typeof value !== 'string') return false
     return Boolean(
-        (secret && value.includes(secret)) ||
-        value.includes(TOKEN) ||
+        secrets.some((secret) => secret && value.includes(secret)) ||
         /Bearer\s+\S+/i.test(value) ||
         /\beyJ[A-Za-z0-9_-]{10,}(?:\.[A-Za-z0-9_-]+){1,2}/.test(value) ||
         /\b[\w-]*(?:secret|password|token|authorization|cookie|api[-_]?key)[\w-]*["']?\s*[:=]/i.test(
@@ -63,7 +64,7 @@ async function readBody(request) {
     return Buffer.concat(chunks)
 }
 
-function headers(source, stripSensitive, secret) {
+function headers(source, stripSensitive, secrets) {
     const result = {}
     for (const [name, value] of Object.entries(source)) {
         if (
@@ -73,7 +74,7 @@ function headers(source, stripSensitive, secret) {
             ) ||
             privateHeader.test(name) ||
             (stripSensitive &&
-                (sensitiveName.test(name) || sensitive(value, secret)))
+                (sensitiveName.test(name) || sensitive(value, secrets)))
         )
             continue
         result[name] = Array.isArray(value) ? value.join(', ') : value
@@ -120,15 +121,13 @@ async function sendUpstream(response, upstream, stripSensitive) {
     response.end(Buffer.from(await upstream.arrayBuffer()))
 }
 
-function createFaultHandler() {
+function createFaultHandler(routes = PROVIDER_ROUTES) {
+    const faultPaths = new Set(routes.map((route) => route.faultTokenPath))
     return async (request, response) => {
         try {
             const url = new URL(request.url, 'http://localhost')
             await readBody(request)
-            if (
-                request.method === 'POST' &&
-                url.pathname === '/tmis-token-fault'
-            ) {
+            if (request.method === 'POST' && faultPaths.has(url.pathname)) {
                 reply(response, 401, {
                     errors: [
                         {
@@ -148,12 +147,33 @@ function createFaultHandler() {
     }
 }
 
+/**
+ * `providers` are route-table entries with their credentials (see providersFromEnv). Without
+ * them, `clientId` and `clientSecret` are the TMIS provider's, as before.
+ */
 function createGatewayHandler({
     backendUrl,
+    providers,
     clientId,
     clientSecret,
     allowAdmin,
 }) {
+    const configured =
+        providers ||
+        providersFromEnv({
+            TMIS_SIM_CLIENT_ID: clientId,
+            TMIS_SIM_CLIENT_SECRET: clientSecret,
+        })
+    const secrets = configured.flatMap((provider) => [
+        provider.clientSecret,
+        provider.accessToken,
+    ])
+    const businessRoutes = new Set(
+        configured.flatMap((provider) => provider.businessRoutes)
+    )
+    const tokenProviders = new Map(
+        configured.map((provider) => [provider.tokenPath, provider])
+    )
     return async (request, response) => {
         try {
             const url = new URL(request.url, 'http://localhost')
@@ -183,6 +203,7 @@ function createGatewayHandler({
                         gateway: CAPABILITY,
                         faultListener: true,
                         maxDelayMs: MAX_DELAY_MS,
+                        providers: configured.map((provider) => provider.id),
                     })
                     return
                 }
@@ -193,9 +214,16 @@ function createGatewayHandler({
                     const input = JSON.parse(
                         (await readBody(request)).toString()
                     )
+                    const provider = configured.find(
+                        (item) => item.id === (input.provider || 'tmis')
+                    )
+                    if (!provider) {
+                        reply(response, 404, { error: 'unknown provider' })
+                        return
+                    }
                     const valid =
-                        equal(input.clientId, clientId) &&
-                        equal(input.clientSecret, clientSecret)
+                        equal(input.clientId, provider.clientId) &&
+                        equal(input.clientSecret, provider.clientSecret)
                     reply(response, valid ? 200 : 409, { matches: valid })
                     return
                 }
@@ -207,8 +235,7 @@ function createGatewayHandler({
                 if (
                     [...url.searchParams].some(
                         ([key, value]) =>
-                            sensitiveName.test(key) ||
-                            sensitive(value, clientSecret)
+                            sensitiveName.test(key) || sensitive(value, secrets)
                     )
                 ) {
                     reply(response, 400, { error: 'sensitive request' })
@@ -225,7 +252,7 @@ function createGatewayHandler({
                         reply(response, 400, { error: 'invalid mapping' })
                         return
                     }
-                    if (sensitive(mapping, clientSecret)) {
+                    if (sensitive(mapping, secrets)) {
                         reply(response, 400, { error: 'sensitive mapping' })
                         return
                     }
@@ -234,13 +261,14 @@ function createGatewayHandler({
                     backendUrl,
                     url.pathname + url.search,
                     request.method,
-                    headers(request.headers, true, clientSecret),
+                    headers(request.headers, true, secrets),
                     body
                 )
                 await sendUpstream(response, upstream, false)
                 return
             }
-            if (url.pathname === '/tmis-token') {
+            const tokenProvider = tokenProviders.get(url.pathname)
+            if (tokenProvider) {
                 let values = {}
                 let format = ''
                 if (request.method === 'POST') {
@@ -263,7 +291,7 @@ function createGatewayHandler({
                 }
                 const audit = await forward(
                     backendUrl,
-                    '/tmis-token',
+                    tokenProvider.tokenPath,
                     'POST',
                     { 'content-type': 'application/json' },
                     Buffer.from(JSON.stringify({ format }))
@@ -276,8 +304,8 @@ function createGatewayHandler({
                     !format ||
                     !values ||
                     typeof values !== 'object' ||
-                    !equal(values.client_id, clientId) ||
-                    !equal(values.client_secret, clientSecret)
+                    !equal(values.client_id, tokenProvider.clientId) ||
+                    !equal(values.client_secret, tokenProvider.clientSecret)
                 ) {
                     reply(response, 501, { error: 'not scripted' })
                     return
@@ -285,26 +313,20 @@ function createGatewayHandler({
                 reply(response, 200, {
                     token_type: 'Bearer',
                     expires_in: 3600,
-                    access_token: TOKEN,
-                    scope: 'API_Accesstoken',
+                    access_token: tokenProvider.accessToken,
+                    scope: tokenProvider.tokenScope,
                 })
                 return
             }
-            if (
-                !allowAdmin &&
-                !['/tmis-search', '/tmis-quote', '/tmis-cancel'].includes(
-                    url.pathname
-                )
-            ) {
+            if (!allowAdmin && !businessRoutes.has(url.pathname)) {
                 reply(response, 501, { error: 'not scripted' })
                 return
             }
             if (
-                sensitive(url.pathname, clientSecret) ||
+                sensitive(url.pathname, secrets) ||
                 [...url.searchParams].some(
                     ([key, value]) =>
-                        sensitiveName.test(key) ||
-                        sensitive(value, clientSecret)
+                        sensitiveName.test(key) || sensitive(value, secrets)
                 )
             ) {
                 reply(response, 400, { error: 'sensitive request' })
@@ -326,7 +348,7 @@ function createGatewayHandler({
                     reply(response, 400, { error: 'invalid JSON' })
                     return
                 }
-                if (sensitive(data, clientSecret)) {
+                if (sensitive(data, secrets)) {
                     reply(response, 400, { error: 'sensitive request' })
                     return
                 }
@@ -336,7 +358,7 @@ function createGatewayHandler({
                 url.pathname + url.search,
                 request.method,
                 {
-                    ...headers(request.headers, true, clientSecret),
+                    ...headers(request.headers, true, secrets),
                     [AUTH_PRESENT_HEADER]: String(
                         Boolean(request.headers.authorization)
                     ),
@@ -353,10 +375,9 @@ function createGatewayHandler({
 }
 
 if (require.main === module) {
-    const clientId = process.env.TMIS_SIM_CLIENT_ID || 'mock-client'
-    const clientSecret = process.env.TMIS_SIM_CLIENT_SECRET || 'mock-secret'
+    const providers = providersFromEnv(process.env)
     const backendUrl = 'http://wiremock-secure:8080'
-    const common = { backendUrl, clientId, clientSecret }
+    const common = { backendUrl, providers }
     const pfx = fs.readFileSync('/certs/tmis-sim.p12')
     const passphrase = process.env.SIM_KEYSTORE_PASSWORD
     if (!passphrase) throw new Error('SIM_KEYSTORE_PASSWORD is required')

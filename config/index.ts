@@ -11,6 +11,7 @@ import {
     type SurfaceBinding,
     type SurfaceId,
 } from '../products/registry'
+import { PROVIDER_ROUTES } from '../simulator/provider-routes'
 
 dotenv.config({ quiet: true })
 
@@ -213,6 +214,20 @@ export const settings = {
               keystorePassword: readVar('SIM_KEYSTORE_PASSWORD'),
               clientId: readVar('TMIS_SIM_CLIENT_ID') || 'mock-client',
               clientSecret: readVar('TMIS_SIM_CLIENT_SECRET') || 'mock-secret',
+              // Per provider (<ENV_PREFIX>_SIM_CLIENT_ID/SECRET); clientId/clientSecret above are TMIS's.
+              providerCredentials: Object.fromEntries(
+                  PROVIDER_ROUTES.map((route) => [
+                      route.id,
+                      {
+                          clientId:
+                              readVar(`${route.envPrefix}_SIM_CLIENT_ID`) ||
+                              'mock-client',
+                          clientSecret:
+                              readVar(`${route.envPrefix}_SIM_CLIENT_SECRET`) ||
+                              'mock-secret',
+                      },
+                  ])
+              ) as Record<string, { clientId: string; clientSecret: string }>,
           }
         : undefined,
     fisLocalDir: readVar('FIS_LOCAL_DIR'),
