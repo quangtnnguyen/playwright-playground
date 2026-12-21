@@ -4,6 +4,7 @@ coverage
 dist
 node_modules
 .seed-state/
+.parity/
 db-cleanup-scripts/
 relationships/README.md
 package.json
