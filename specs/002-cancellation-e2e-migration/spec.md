@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-18
 
-**Status**: Draft
+**Status**: Implemented. All tasks in [tasks.md](./tasks.md) are done except T032, the SC-004 reviewer check, which stays open as a pending follow-up: a reviewer new to the suite must read 10 random cases and record the result in the increment-1 change description.
 
 **Input**: User description: "We have a baseline Playwright codebase for cross-service testing. I want to migrate the end-to-end tests for the Cancellation Service from Postman to Playwright. The Postman collection is located in the docker-stack branch of the contracts-routing repo. One drawback of the Postman collection is that I can read the mocked responses easily, and we should address this in the migration. Please provide at least three approaches for migrating the old Postman tests to Playwright, including details on the requests, responses, where the mocks will reside, and how we will set up the mocks."
 
