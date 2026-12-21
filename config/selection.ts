@@ -209,7 +209,10 @@ export function buildProjects(
         projects.push({
             name: 'provider-simulator',
             default: false,
-            testMatch: '**/_setup/provider-simulator.setup.ts',
+            testMatch: [
+                '**/_setup/provider-simulator.setup.ts',
+                '**/_setup/tmis-simulator-contract.setup.ts',
+            ],
             timeout: 110_000,
             metadata: {
                 layer: 'setup',
@@ -221,9 +224,13 @@ export function buildProjects(
         const requires = surfaces.flatMap((item) =>
             flowSurfaces.has(item.id) && item.urlVar ? [item.urlVar] : []
         )
+        const serial = [...flowSurfaces].some(
+            (id) => environment.bindings[id]?.serialRequests
+        )
         projects.push({
             name: 'cross-product',
             default: true,
+            ...(serial ? { workers: 1 } : {}),
             testMatch: '**/cross-product/**/*.spec.ts',
             dependencies: [
                 'provider-simulator',

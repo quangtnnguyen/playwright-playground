@@ -3,6 +3,7 @@ import { surfaceBinding } from '@config'
 import { surface, type IdentityId, type SurfaceId } from '@products/registry'
 import { authHeaders } from '@shared/auth/identities'
 import { recordBypass } from '@shared/auth/auth-mode'
+import { serialContext } from '@shared/http/serial-slot'
 
 export function assertSurfaceIdentity(
     id: SurfaceId,
@@ -93,7 +94,11 @@ export async function newSurfaceContext(
         extraHTTPHeaders: headers,
     })
     if (binding.authMode === 'bypass') recordBypass(id)
-    return binding.authMode !== 'bypass' && options.identity
-        ? refreshAuthentication(context, options.identity)
-        : context
+    const authenticated =
+        binding.authMode !== 'bypass' && options.identity
+            ? refreshAuthentication(context, options.identity)
+            : context
+    return binding.serialRequests
+        ? serialContext(authenticated, id)
+        : authenticated
 }

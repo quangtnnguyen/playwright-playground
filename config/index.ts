@@ -187,6 +187,7 @@ if (!readVar('TEST_WORKER_INDEX')) {
 }
 
 const defaults = environment.simulator
+const faultPort = Number(readVar('SIM_FAULT_PORT') || defaults?.faultPort || 0)
 
 export const settings = {
     environment,
@@ -200,6 +201,9 @@ export const settings = {
                   readVar('SIM_HTTPS_PORT') || defaults.httpsPort
               ),
               httpsBind: readVar('SIM_HTTPS_BIND') || defaults.httpsBind,
+              faultPort,
+              faultBaseUrl: `https://host.docker.internal:${faultPort}`,
+              faultProbeUrl: `https://127.0.0.1:${faultPort}`,
               providerBaseUrl:
                   readVar('SIM_PROVIDER_BASE_URL') || defaults.providerBaseUrl,
               repointFrom: readVar('SIM_REPOINT_FROM') || defaults.repointFrom,

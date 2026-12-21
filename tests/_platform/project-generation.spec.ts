@@ -60,12 +60,32 @@ test('eligible flows add their simulator and all product preflights', () => {
         'SIM_ADMIN_URL',
         'SIM_PROVIDER_BASE_URL',
     ])
+    expect(find('provider-simulator')?.testMatch).toEqual([
+        '**/_setup/provider-simulator.setup.ts',
+        '**/_setup/tmis-simulator-contract.setup.ts',
+    ])
     expect(find('cross-product')?.dependencies).toEqual([
         'provider-simulator',
         'contracts-routing-preflight',
         'uap-standard-proxy-preflight',
         'transformer-preflight',
     ])
+    expect(find('cross-product')?.workers).toBe(1)
+    const concurrent = {
+        ...local,
+        bindings: {
+            ...local.bindings,
+            'contracts-routing.api': {
+                ...local.bindings['contracts-routing.api'],
+                serialRequests: false,
+            },
+        },
+    }
+    expect(
+        buildProjects(concurrent, {}).projects.find(
+            (project) => project.name === 'cross-product'
+        )?.workers
+    ).toBeUndefined()
     expect(find('seed')?.default).toBe(false)
     const unavailable = {
         ...local,

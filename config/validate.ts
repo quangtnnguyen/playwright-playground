@@ -148,6 +148,21 @@ export function validateEnvironment(
         ) {
             errors.push('SIM_HTTPS_PORT must be a valid port')
         }
+        const faultPort = vars.SIM_FAULT_PORT
+        if (
+            faultPort &&
+            (!/^\d+$/.test(faultPort) ||
+                Number(faultPort) < 1 ||
+                Number(faultPort) > 65535)
+        ) {
+            errors.push('SIM_FAULT_PORT must be a valid port')
+        }
+        if (
+            Number(faultPort || environment.simulator.faultPort) ===
+            Number(port || environment.simulator.httpsPort)
+        ) {
+            errors.push('SIM_FAULT_PORT must differ from SIM_HTTPS_PORT')
+        }
         if (
             vars.SIM_AUTOSTART &&
             !['true', 'false'].includes(vars.SIM_AUTOSTART)
