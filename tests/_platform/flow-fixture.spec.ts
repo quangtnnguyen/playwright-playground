@@ -5,17 +5,26 @@ import {
     disposeSurfaceContexts,
 } from '@fixtures'
 import {
-    assertTransformationEvidence,
+    applyChanges,
+    DROP,
+    fill,
+    partialProblems,
     runCancellationCase,
+    TODAY,
     type CancellationCaseFixtures,
-    type CancellationExpected,
 } from '../cross-product/cr-cancellation/cancellation-case'
+import type { CancellationCase } from '../cross-product/cr-cancellation/case-table'
 import type {
     ProviderSimulator,
     RegisteredScenario,
 } from '@simulator/provider-simulator'
-import { activeWithRefund, emptySearch } from '@simulator/tmis/scenarios'
-import type { CancellationResponse } from '@products/contracts-routing/api'
+import { emptySearch } from '@simulator/tmis/scenarios'
+import {
+    assertCancellationResponseContract,
+    assertOutcomeConsistency,
+    type CancellationResponse,
+} from '@products/contracts-routing/api'
+import { cancellationRequest } from '@products/contracts-routing/data/cancellation-request.builder'
 import { settings } from '@config'
 
 const registered: RegisteredScenario[] = []
@@ -135,11 +144,17 @@ test('flow setup failures report the hop and correlation without leaking secrets
             return `failing hop: ${item.hop} | correlation id: ${item.correlationId}`
         },
     } as unknown as CancellationCaseFixtures
-    const expected = {} as CancellationExpected
+    const row: CancellationCase = {
+        id: 'TC-1.1',
+        title: 'Sample',
+        purpose: 'regression',
+        ac: 'AC01',
+        legacy: 'sample',
+        tmis: {},
+        expect: {},
+    }
     try {
-        await expect(
-            runCancellationCase(fixtures, emptySearch, expected)
-        ).rejects.toThrow(
+        await expect(runCancellationCase(fixtures, row)).rejects.toThrow(
             /failing hop: test-runner -> provider-simulator \| correlation id: pwt-correlation/
         )
         expect(evidence[0]).toMatchObject({
@@ -150,11 +165,9 @@ test('flow setup failures report the hop and correlation without leaking secrets
             vin: 'PWT12345678901234',
             stubIds: [],
         })
-        const error = await runCancellationCase(
-            fixtures,
-            emptySearch,
-            expected
-        ).catch((reason: unknown) => reason)
+        const error = await runCancellationCase(fixtures, row).catch(
+            (reason: unknown) => reason
+        )
         expect(error).toBeInstanceOf(Error)
         expect((error as Error).message).toContain(
             'failing hop: test-runner -> contracts-routing.api | correlation id: pwt-correlation'
@@ -463,9 +476,47 @@ setupFailureTest(
     }
 )
 
-test('flow assertions reject incorrect transformed request and response fields', () => {
+test('flow assertions reject incorrect response and provider-call fields', () => {
     const vin = 'PWT12345678901234'
-    const scenario = activeWithRefund(vin)
+    const request = applyChanges(cancellationRequest(vin), {
+        lenderId: DROP,
+        dealer: { addressLine2: 'Suite 5', name: DROP },
+    })
+    expect(request).not.toHaveProperty('lenderId')
+    expect(request.dealer).toMatchObject({ addressLine2: 'Suite 5' })
+    expect(request.dealer).not.toHaveProperty('name')
+    expect(request.customer).toMatchObject({ firstName: 'PWT' })
+
+    const call = {
+        agreementCancelQuoteRequests: [
+            { agreementNumber: 'PWT00001', odometer: 40000 },
+        ],
+        receivedDate: new Date().toISOString().slice(0, 10),
+    }
+    const values = { vin, correlation: 'pwt-correlation' }
+    expect(
+        partialProblems(
+            call,
+            fill(
+                {
+                    agreementCancelQuoteRequests: [{ odometer: 40000 }],
+                    receivedDate: TODAY,
+                },
+                values
+            )
+        )
+    ).toEqual([])
+    expect(
+        partialProblems(call, {
+            agreementCancelQuoteRequests: [{ odometer: 1 }],
+        })
+    ).toEqual([
+        '$.agreementCancelQuoteRequests.0.odometer: expected 1, got 40000',
+    ])
+    expect(
+        partialProblems(call, { agreementCancelQuoteRequests: [{}, {}] })
+    ).toHaveLength(1)
+
     const response: CancellationResponse = {
         correlationId: 'pwt-correlation',
         vin,
@@ -479,53 +530,35 @@ test('flow assertions reject incorrect transformed request and response fields',
             agreementNumber: 'PWT00001',
             status: 'Active',
             mappedStatus: 'Active',
+            resolutionCode: 'Active',
+            resolutionDescription: 'Active',
+            providerCancelDate: null,
+            providerExpireDate: '2029-01-15',
+            retailCost: '1000.00',
+            termMonths: '60',
         },
-        quote: { refundDue: '100.00' },
-        calculatedPayee: null,
+        quote: {
+            refundDue: '250.00',
+            cancelFee: '25.00',
+            cancelPercent: '25.0',
+            providerObligation: '50.00',
+            dealerObligation: '100.00',
+        },
+        calculatedPayee: 'Customer',
         refNumber: 'PWT-CANCEL',
     }
-    const call = (operation: 'search' | 'quote' | 'cancel', body: unknown) => ({
-        operation,
-        body,
-        headers: {},
-        loggedAt: '',
-    })
-    const calls = [
-        call('search', { vin, coreSystems: '' }),
-        call('quote', {
-            vin,
-            agreementCancelQuoteRequests: [
-                {
-                    agreementNumber: 'PWT00001',
-                    productType: 'VSA',
-                    odometer: 40000,
-                    cancelDate: '2026-10-01',
-                },
-            ],
-        }),
-        call('cancel', {
-            vin,
-            odometer: 40000,
-            cancelDate: '2026-10-01',
-            agreementDetails: [
-                { agreementNumber: 'PWT00001', productType: 'VSA' },
-            ],
-        }),
-    ]
+    expect(() => assertCancellationResponseContract(response)).not.toThrow()
+    expect(() => assertOutcomeConsistency(response)).not.toThrow()
     expect(() =>
-        assertTransformationEvidence(scenario, response, calls)
-    ).not.toThrow()
-    const wrongRequest = structuredClone(calls)
-    ;(
-        wrongRequest[1].body as {
-            agreementCancelQuoteRequests: Array<{ odometer: number }>
-        }
-    ).agreementCancelQuoteRequests[0].odometer = 1
-    expect(() =>
-        assertTransformationEvidence(scenario, response, wrongRequest)
+        assertCancellationResponseContract({
+            ...response,
+            quote: { ...response.quote, refundDue: '250' },
+        })
     ).toThrow()
-    const wrongResponse = { ...response, quote: { refundDue: '0.00' } }
     expect(() =>
-        assertTransformationEvidence(scenario, wrongResponse, calls)
+        assertOutcomeConsistency({ ...response, cancelCallStatus: 'not_sent' })
+    ).toThrow()
+    expect(() =>
+        assertOutcomeConsistency({ ...response, retryable: true })
     ).toThrow()
 })

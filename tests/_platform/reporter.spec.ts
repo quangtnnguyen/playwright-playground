@@ -37,15 +37,17 @@ function item(
     project: Project,
     options: {
         outcome?: 'expected' | 'unexpected' | 'flaky' | 'skipped'
-        expectedStatus?: 'passed' | 'skipped'
+        expectedStatus?: 'passed' | 'skipped' | 'failed'
+        annotations?: { type: string; description?: string }[]
+        tags?: string[]
     } = {}
 ): TestCase {
     return {
         id,
         title: id,
         parent: { project: () => project },
-        annotations: [],
-        tags: [],
+        annotations: options.annotations ?? [],
+        tags: options.tags ?? [],
         expectedStatus: options.expectedStatus ?? 'passed',
         outcome: () => options.outcome ?? 'expected',
     } as unknown as TestCase
@@ -303,6 +305,86 @@ test('summary counts skip categories and flaky final outcomes', async () => {
             'other',
             'stub-mode',
         ])
+    } finally {
+        clean(dir)
+    }
+})
+
+test('known gaps are counted apart from passes and a fixed gap fails', async () => {
+    const dir = mkdtempSync(path.join(os.tmpdir(), 'pwt-summary-'))
+    const lines: string[] = []
+    console.log = (...args: unknown[]) => lines.push(args.join(' '))
+    try {
+        const project: Project = {
+            name: 'cross-product',
+            dependencies: [],
+            metadata: { layer: 'cross-product' },
+        }
+        const tags = ['@contracts-routing', '@flow:cr-cancellation']
+        const annotations = [
+            {
+                type: 'known-gap',
+                description: 'uap-error-reserved: UAP_ERROR is reserved',
+            },
+        ]
+        const gap = item('TC-5.1', project, {
+            expectedStatus: 'failed',
+            tags,
+            annotations,
+        })
+        const fixed = item('TC-5.2', project, {
+            expectedStatus: 'failed',
+            outcome: 'unexpected',
+            tags,
+            annotations,
+        })
+        const skipped = item('TC-1.1', project, { tags })
+        const passed = item('TC-1.2', project, { tags })
+        const reporter = new SummaryReporter({ outputDir: dir })
+        start(reporter, [project], [gap, fixed, skipped, passed])
+        for (const [test, status, extra] of [
+            [gap, 'failed', []],
+            [fixed, 'passed', []],
+            [skipped, 'skipped', [{ type: 'bypass', description: 'bypass' }]],
+            [passed, 'passed', []],
+        ] as const) {
+            reporter.onTestBegin(test)
+            reporter.onTestEnd(test, attempt(status, [...extra]))
+        }
+        await reporter.onEnd(result('failed'))
+        const summary = readSummary(dir)
+        const flow = summary.groups.find(
+            (group: any) => group.flow === 'cr-cancellation'
+        )
+        expect(flow).toMatchObject({
+            passed: 1,
+            failed: 1,
+            skipped: 1,
+            knownGap: 1,
+        })
+        expect(summary.knownGaps).toEqual([
+            {
+                id: 'uap-error-reserved',
+                description: 'UAP_ERROR is reserved',
+                tests: ['TC-5.1'],
+            },
+        ])
+        expect(lines).toContain(
+            'known gap uap-error-reserved no longer reproduces: remove knownGap (TC-5.2)'
+        )
+        expect(lines).toContain('not a full pass: 1 skipped, 1 known gap(s)')
+        expect(lines).toContain(
+            'product / layer | pass | fail | skip | blocked | known gap | not run'
+        )
+
+        const onlyGap = new SummaryReporter({ outputDir: dir })
+        start(onlyGap, [project], [gap])
+        onlyGap.onTestBegin(gap)
+        onlyGap.onTestEnd(gap, attempt('failed'))
+        lines.length = 0
+        expect(await onlyGap.onEnd(result('passed'))).toBeUndefined()
+        expect(readSummary(dir).status).toBe('passed-with-known-gaps')
+        expect(lines).toContain('not a full pass: 1 known gap(s)')
     } finally {
         clean(dir)
     }

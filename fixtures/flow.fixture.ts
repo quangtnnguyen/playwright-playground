@@ -1,12 +1,18 @@
 import { createHash } from 'crypto'
 import { test as base, expect, type APIRequestContext } from '@playwright/test'
-import { settings } from '@config'
+import { settings, surfaceBinding } from '@config'
 import { requireIdentity } from '@shared/auth/identities'
 import { tokenFailureReason } from '@shared/auth/token-manager'
 import { newSurfaceContext } from '@shared/http/contexts'
+import { acquireWithinTest } from '@shared/http/serial-slot'
 import { syntheticVin } from '@shared/ids'
 import { markBlocked } from '@shared/preflight/blocked'
-import { checkPrerequisite } from '@shared/preflight/prerequisites'
+import {
+    checkCasePrerequisite,
+    checkPrerequisite,
+    type PrerequisiteResult,
+    type ProbeOutcome,
+} from '@shared/preflight/prerequisites'
 import { simulatorDefaultsFailure } from '@shared/preflight/simulator-setup'
 import { annotateAndSkip } from '@shared/reporting/annotations'
 import { redactEvidence } from '@shared/reporting/redact'
@@ -15,13 +21,34 @@ import {
     type FlowAttachmentSink,
 } from '@shared/reporting/flow-failure'
 import { searchTmis } from '@products/uap-standard-proxy/api'
+import {
+    postCancellation,
+    type CancellationResponse,
+} from '@products/contracts-routing/api'
+import { cancellationRequest } from '@products/contracts-routing/data/cancellation-request.builder'
 import type { FlowId } from '@relationships/map'
 import {
     ProviderSimulator,
+    SimulatorPrerequisiteError,
+    toWireMockResponse,
     type RecordedCall,
     type RegisteredScenario,
 } from '@simulator/provider-simulator'
-import { emptySearch, type TmisScenario } from '@simulator/tmis/scenarios'
+import {
+    agreement,
+    exact,
+    found,
+    refund,
+    slow,
+    type TmisReply,
+} from '@simulator/tmis/replies'
+import {
+    emptySearch,
+    scenarioFor,
+    type ScenarioSpec,
+    type TmisScenario,
+} from '@simulator/tmis/scenarios'
+import { request as httpsRequest } from 'https'
 import type { SurfaceId } from '@products/registry'
 import { disposeSurfaceContexts } from './api.fixture'
 
@@ -33,13 +60,34 @@ interface FlowEvidence {
     correlationId: string
 }
 
+type CasePrerequisiteId = 'P7' | 'P8' | 'P9'
+type LocalHookPrefix =
+    | 'token-fault-search'
+    | 'token-fault-quote'
+    | 'token-fault-cancel'
+    | 'uap-reject-cancel'
+    | 'voided-search'
+
 type FlowFixtures = {
+    /** Holds the slot of every serial flow surface for the whole cross-product test. */
+    serialSurfaces: void
     requireSimulator: () => Promise<void>
+    /** Registers replies for a fresh VIN, or only tracks its journal for `'not-reached'`. */
     tmisScenario: (
-        builder: (vin: string) => TmisScenario
+        input: ((vin: string) => TmisScenario) | 'not-reached'
     ) => Promise<RegisteredScenario>
     liveRouteProbe: () => Promise<void>
     correlationId: string
+    /** `<hook prefix>-<correlationId>`: selects a local stack test hook (FR-015, FR-025). */
+    hookCorrelationId: (hook: LocalHookPrefix) => string
+    /**
+     * Marks the case blocked unless the case prerequisite is present (cached per worker).
+     * `tokenFault` rows also need UAP to report ProviderToken.Failure (P8).
+     */
+    requireCasePrerequisite: (
+        id: CasePrerequisiteId,
+        options?: { tokenFault?: boolean }
+    ) => Promise<void>
     flowPreflight: (flow: FlowId) => Promise<void>
     skipStubMode: (body: { reasonCode?: string }) => void
     attachFlowEvidence: (evidence: FlowEvidence) => Promise<string>
@@ -48,6 +96,65 @@ type FlowFixtures = {
 type FlowWorkers = {
     tmisSimulator: ProviderSimulator
     workerRouteProbe: () => Promise<boolean>
+    workerCasePrerequisite: (
+        id: CasePrerequisiteId
+    ) => Promise<PrerequisiteResult>
+}
+
+/** The registered replies as a reader sees them: per operation and pass, with status, body, delay, or fault. */
+export function scenarioView(scenario: TmisScenario): object {
+    const view = (reply: TmisReply | undefined) => {
+        if (!reply) return undefined
+        if (reply.kind === 'drop') return { fault: 'connection dropped' }
+        const response = toWireMockResponse(reply, scenario.vin)
+        let body: unknown = response.body
+        if (reply.kind === 'json') {
+            try {
+                body = JSON.parse(String(response.body))
+            } catch {
+                body = response.body
+            }
+        }
+        return {
+            status: reply.status,
+            ...(reply.kind === 'raw' ? { contentType: reply.contentType } : {}),
+            ...(reply.delayMs ? { delayMs: reply.delayMs } : {}),
+            body,
+        }
+    }
+    return {
+        vin: scenario.vin,
+        search: {
+            firstPass: view(scenario.search.firstPass),
+            secondPass: view(scenario.search.secondPass) ?? 'not registered',
+        },
+        quote: view(scenario.quote) ?? 'not registered',
+        cancel: view(scenario.cancel) ?? 'not registered',
+    }
+}
+
+/** Status of the fault listener's token route, seen from the runner (loopback, self-signed). */
+export function faultTokenStatus(probeUrl: string): Promise<number> {
+    return new Promise((resolve) => {
+        const url = new URL('/tmis-token-fault', probeUrl)
+        if (url.hostname !== '127.0.0.1') return resolve(0)
+        const request = httpsRequest(
+            url,
+            {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                rejectUnauthorized: false,
+                timeout: 5000,
+            },
+            (response) => {
+                response.resume()
+                resolve(response.statusCode ?? 0)
+            }
+        )
+        request.on('timeout', () => request.destroy())
+        request.on('error', () => resolve(0))
+        request.end('{}')
+    })
 }
 
 class RouteProbeFailure extends Error {
@@ -117,6 +224,29 @@ export async function releaseScenarios(
 }
 
 export const test = base.extend<FlowFixtures, FlowWorkers>({
+    serialSurfaces: [
+        async ({}, use, info) => {
+            const metadata = info.project.metadata as {
+                layer?: string
+                surfaces?: SurfaceId[]
+            }
+            const serial =
+                metadata.layer === 'cross-product'
+                    ? (metadata.surfaces ?? [])
+                          .filter((id) => surfaceBinding(id).serialRequests)
+                          .sort()
+                    : []
+            const leases = []
+            try {
+                for (const id of serial)
+                    leases.push(await acquireWithinTest(id))
+                await use()
+            } finally {
+                for (const lease of leases.reverse()) lease.release()
+            }
+        },
+        { auto: true },
+    ],
     tmisSimulator: [
         async ({}, use) => {
             await use(new ProviderSimulator())
@@ -142,14 +272,46 @@ export const test = base.extend<FlowFixtures, FlowWorkers>({
     tmisScenario: async ({ tmisSimulator, correlationId }, use, info) => {
         const registered: RegisteredScenario[] = []
         try {
-            await use(async (builder) => {
+            await use(async (input) => {
                 const vin = syntheticVin()
-                const scenario = builder(vin)
+                if (input === 'not-reached') {
+                    const entry = await tmisSimulator.track(vin)
+                    registered.push(entry)
+                    await info.attach('tmis-scenario.json', {
+                        body: JSON.stringify(
+                            {
+                                vin,
+                                replies:
+                                    'none: the provider must not be called',
+                            },
+                            null,
+                            2
+                        ),
+                        contentType: 'application/json',
+                    })
+                    return entry
+                }
+                const scenario = input(vin)
                 if (scenario.vin !== vin)
                     throw new Error(
                         'Scenario builder changed its synthetic VIN'
                     )
-                const entry = await tmisSimulator.register(scenario)
+                await info.attach('tmis-scenario.json', {
+                    body: JSON.stringify(
+                        redactEvidence(scenarioView(scenario)),
+                        null,
+                        2
+                    ),
+                    contentType: 'application/json',
+                })
+                let entry: RegisteredScenario
+                try {
+                    entry = await tmisSimulator.register(scenario)
+                } catch (error) {
+                    if (error instanceof SimulatorPrerequisiteError)
+                        markBlocked(error.message)
+                    throw error
+                }
                 registered.push(entry)
                 return entry
             })
@@ -161,6 +323,138 @@ export const test = base.extend<FlowFixtures, FlowWorkers>({
                 correlationId
             )
         }
+    },
+    hookCorrelationId: async ({ correlationId }, use) => {
+        await use((hook) => `${hook}-${correlationId}`)
+    },
+    workerCasePrerequisite: [
+        async ({ playwright, tmisSimulator }, use) => {
+            const cache = new Map<string, Promise<PrerequisiteResult>>()
+            const probe = async (
+                spec: ScenarioSpec,
+                correlationId: string
+            ): Promise<ProbeOutcome & { searches: number }> => {
+                const vin = syntheticVin()
+                const registration = await tmisSimulator.register(
+                    scenarioFor(vin, spec)
+                )
+                const context = await newSurfaceContext(
+                    playwright.request,
+                    'contracts-routing.api'
+                )
+                try {
+                    const response = await postCancellation(
+                        context,
+                        cancellationRequest(vin),
+                        correlationId
+                    )
+                    const body = (await response
+                        .json()
+                        .catch(() => ({}))) as Partial<CancellationResponse>
+                    const calls = await tmisSimulator.calls(vin)
+                    return {
+                        outcome: body.outcome,
+                        reasonCode: body.reasonCode,
+                        searches: calls.filter(
+                            (call) => call.operation === 'search'
+                        ).length,
+                    }
+                } finally {
+                    await context.dispose().catch(() => undefined)
+                    await tmisSimulator.release(registration)
+                }
+            }
+            const check = async (id: CasePrerequisiteId) => {
+                const contexts: APIRequestContext[] = []
+                try {
+                    const contractsRouting = await newSurfaceContext(
+                        playwright.request,
+                        'contracts-routing.api'
+                    )
+                    contexts.push(contractsRouting)
+                    let config: APIRequestContext | undefined
+                    if (id === 'P8') {
+                        config = await newSurfaceContext(
+                            playwright.request,
+                            'uap-standard-proxy.config-api',
+                            { identity: 'uap-config-admin' }
+                        )
+                        contexts.push(config)
+                    }
+                    const base = `pwt-${settings.runId}`
+                    return await checkCasePrerequisite(id, {
+                        config,
+                        contractsRouting,
+                        faultBaseUrl: settings.simulator?.faultBaseUrl,
+                        faultTokenStatus: () =>
+                            faultTokenStatus(
+                                settings.simulator?.faultProbeUrl ?? ''
+                            ),
+                        hookProbe: () =>
+                            probe({}, `token-fault-search-${base}-p8`),
+                        timeoutProbes: async () => {
+                            const [search, quote] = await Promise.all([
+                                probe(
+                                    {
+                                        search: {
+                                            firstPass: slow(
+                                                15_500,
+                                                found(
+                                                    agreement({
+                                                        status: 'Expired',
+                                                        expirationDate:
+                                                            '2026-09-30',
+                                                    })
+                                                )
+                                            ),
+                                        },
+                                    },
+                                    `${base}-p9-search`
+                                ),
+                                probe(
+                                    {
+                                        quote: slow(
+                                            11_500,
+                                            refund(exact('0.50'))
+                                        ),
+                                    },
+                                    `${base}-p9-quote`
+                                ),
+                            ])
+                            return { search, quote }
+                        },
+                    })
+                } catch (error) {
+                    const reason = tokenFailureReason(error)
+                    return {
+                        id,
+                        status: 'unknown' as const,
+                        reason: `unavailable (${reason || 'setup failed'})`,
+                    }
+                } finally {
+                    await Promise.allSettled(
+                        contexts.map((context) => context.dispose())
+                    )
+                }
+            }
+            await use((id) => {
+                if (!cache.has(id)) cache.set(id, check(id))
+                return cache.get(id)!
+            })
+        },
+        { scope: 'worker' },
+    ],
+    requireCasePrerequisite: async ({ workerCasePrerequisite }, use) => {
+        await use(async (id, options) => {
+            if (id === 'P8') requireIdentity('uap-config-admin')
+            const check = await workerCasePrerequisite(id)
+            if (check.status !== 'present')
+                markBlocked(`blocked by prerequisite ${id}: ${check.reason}`)
+            if (options?.tokenFault && check.tokenFailure)
+                markBlocked(
+                    `blocked by prerequisite ${id}: ${check.tokenFailure}`
+                )
+        })
     },
     workerRouteProbe: [
         async ({ playwright, tmisSimulator }, use) => {

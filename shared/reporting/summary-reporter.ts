@@ -13,7 +13,13 @@ import { products } from '@products/registry'
 import { redactEvidence } from './redact'
 
 type Layer = 'api' | 'ui' | 'cross-product'
-type Classification = 'passed' | 'failed' | 'skipped' | 'blocked' | 'notRun'
+type Classification =
+    | 'passed'
+    | 'failed'
+    | 'skipped'
+    | 'blocked'
+    | 'knownGap'
+    | 'notRun'
 
 interface Group {
     product?: string
@@ -24,6 +30,7 @@ interface Group {
     failed: number
     skipped: number
     blocked: number
+    knownGap: number
     notRun: number
     flaky: number
 }
@@ -151,8 +158,14 @@ export default class SummaryReporter implements Reporter {
             failed: 0,
             skipped: 0,
             blocked: 0,
+            knownGap: 0,
             notRun: 0,
         }
+        const knownGaps = new Map<
+            string,
+            { id: string; description: string; tests: string[] }
+        >()
+        const reproducedNoLonger: string[] = []
         const usedBypass = new Set<string>()
 
         for (const item of this.inventory) {
@@ -198,6 +211,17 @@ export default class SummaryReporter implements Reporter {
                 (annotation) => annotation.type === 'blocked'
             )
             const blocker = this.firstBlocker(project.name, blockers)
+            const gapText = annotations.find(
+                (annotation) => annotation.type === 'known-gap'
+            )?.description
+            const gap = gapText
+                ? {
+                      id: gapText.split(':')[0].trim(),
+                      description: redact(
+                          gapText.slice(gapText.indexOf(':') + 1).trim()
+                      ),
+                  }
+                : undefined
             let classification: Classification
             let reason = ''
             if (blockAnnotation) {
@@ -224,6 +248,19 @@ export default class SummaryReporter implements Reporter {
                     final.status !== item.expectedStatus)
             ) {
                 classification = 'failed'
+                if (gap && final.status === 'passed')
+                    reproducedNoLonger.push(
+                        `known gap ${gap.id} no longer reproduces: remove knownGap (${redact(item.title)})`
+                    )
+            } else if (
+                gap &&
+                item.expectedStatus === 'failed' &&
+                final.status === 'failed'
+            ) {
+                classification = 'knownGap'
+                const current = knownGaps.get(gap.id) ?? { ...gap, tests: [] }
+                current.tests.push(redact(item.title))
+                knownGaps.set(gap.id, current)
             } else {
                 classification = 'passed'
             }
@@ -301,7 +338,9 @@ export default class SummaryReporter implements Reporter {
                   ? 'failed'
                   : totals.skipped
                     ? 'passed-with-skips'
-                    : 'passed'
+                    : totals.knownGap
+                      ? 'passed-with-known-gaps'
+                      : 'passed'
         const summary = {
             runId: this.options.runId,
             label: redact(this.options.label),
@@ -312,6 +351,8 @@ export default class SummaryReporter implements Reporter {
             groups: [...groups.values()],
             skipReasons: [...reasons.values()],
             blocked: [...blocked.values()],
+            knownGaps: [...knownGaps.values()],
+            knownGapsNoLongerReproducing: reproducedNoLonger,
             bypassSurfaces: this.options.bypassSurfaces.filter((surface) =>
                 usedBypass.has(surface)
             ),
@@ -327,12 +368,25 @@ export default class SummaryReporter implements Reporter {
             `\nRun ${summary.runId} - env ${summary.environment} - ${status.toUpperCase()}`
         )
         if (this.options.notice) console.log(this.options.notice)
-        console.log('product / layer | pass | fail | skip | blocked | not run')
+        console.log(
+            'product / layer | pass | fail | skip | blocked | known gap | not run'
+        )
         for (const row of summary.groups) {
             console.log(
-                `${row.product ?? `flow ${row.flow}`} / ${row.layer} | ${row.passed} | ${row.failed} | ${row.skipped} | ${row.blocked} | ${row.notRun}`
+                `${row.product ?? `flow ${row.flow}`} / ${row.layer} | ${row.passed} | ${row.failed} | ${row.skipped} | ${row.blocked} | ${row.knownGap} | ${row.notRun}`
             )
         }
+        for (const gap of summary.knownGaps)
+            console.log(
+                `Known gap ${gap.id} (${gap.tests.length}): ${gap.description}`
+            )
+        for (const message of reproducedNoLonger) console.log(message)
+        const partial = [
+            ...(totals.skipped ? [`${totals.skipped} skipped`] : []),
+            ...(totals.knownGap ? [`${totals.knownGap} known gap(s)`] : []),
+        ]
+        if (partial.length)
+            console.log(`not a full pass: ${partial.join(', ')}`)
         if (summary.bypassSurfaces.length)
             console.log(`Bypass surfaces: ${summary.bypassSurfaces.join(', ')}`)
         if (summary.unavailableSurfaces.length)
@@ -362,6 +416,7 @@ export default class SummaryReporter implements Reporter {
                 failed: 0,
                 skipped: 0,
                 blocked: 0,
+                knownGap: 0,
                 notRun: 0,
                 flaky: 0,
             }

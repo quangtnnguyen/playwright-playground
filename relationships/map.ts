@@ -7,7 +7,16 @@ import {
 } from '@products/registry'
 
 export type FlowId = 'cr-cancellation'
-export type PrerequisiteId = 'P1' | 'P2' | 'P3' | 'P4' | 'P5' | 'P6'
+export type PrerequisiteId =
+    | 'P1'
+    | 'P2'
+    | 'P3'
+    | 'P4'
+    | 'P5'
+    | 'P6'
+    | 'P7'
+    | 'P8'
+    | 'P9'
 export type ExternalId = `external:${string}`
 
 export interface Relationship {
@@ -31,6 +40,8 @@ export interface Flow {
         observable: string
     }>
     prerequisites: PrerequisiteId[]
+    /** Checked only by the cases that require them, never by the flow preflight. */
+    casePrerequisites: PrerequisiteId[]
 }
 
 export interface EnvironmentPrerequisite {
@@ -137,6 +148,7 @@ export const relationshipMap: RelationshipMap = {
                 },
             ],
             prerequisites: ['P1', 'P2', 'P3', 'P4', 'P5', 'P6'],
+            casePrerequisites: ['P7', 'P8', 'P9'],
         },
     ],
     prerequisites: {
@@ -196,6 +208,39 @@ export const relationshipMap: RelationshipMap = {
                 verify: 'P6',
                 seed: 'manual',
                 description: 'Contracts Routing runs in flow mode',
+                surfaces: ['contracts-routing.api'],
+            },
+            {
+                id: 'P7',
+                environment: 'local',
+                owner: 'cr-migrations',
+                verify: 'P7',
+                seed: 'manual',
+                description:
+                    'Mazda provider 14439473524072747789 and its link to lender 28894464156139754 (T002 cases)',
+                surfaces: ['contracts-routing.api'],
+            },
+            {
+                id: 'P8',
+                environment: 'local',
+                owner: 'uap-migrations and fis-local docker_server.py',
+                verify: 'P8',
+                seed: 'manual',
+                description:
+                    'TMISFAULT provider, endpoints, and integrator permission; token URL on the simulator fault listener; local stack hooks active (hook cases)',
+                surfaces: [
+                    'uap-standard-proxy.config-api',
+                    'contracts-routing.api',
+                ],
+            },
+            {
+                id: 'P9',
+                environment: 'local',
+                owner: 'fis-local compose',
+                verify: 'P9',
+                seed: 'manual',
+                description:
+                    'Effective search timeout above 15 s and quote timeout above 11 s (time-budget cases)',
                 surfaces: ['contracts-routing.api'],
             },
         ],

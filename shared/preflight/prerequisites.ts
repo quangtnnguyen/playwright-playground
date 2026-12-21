@@ -8,6 +8,8 @@ import {
     getProviderEndpoints,
     getProviders,
 } from '@products/uap-standard-proxy/api'
+import { tokenFailureReason } from '@shared/auth/token-manager'
+import { redactEvidence } from '@shared/reporting/redact'
 import type { PrerequisiteId } from '@relationships/map'
 import type { ProviderSimulator } from '@simulator/provider-simulator'
 
@@ -15,6 +17,11 @@ export interface PrerequisiteResult {
     id: PrerequisiteId
     status: 'present' | 'missing' | 'unknown'
     reason: string
+    /**
+     * P8 only: why the token-fault hooks cannot pass although the hooks are active (UAP does not
+     * report ProviderToken.Failure). Rows using another hook do not need it.
+     */
+    tokenFailure?: string
 }
 
 export interface PrerequisiteContexts {
@@ -47,9 +54,12 @@ function result(
     return { id, status, reason }
 }
 
-async function endpoints(context: APIRequestContext): Promise<EndpointGroup[]> {
+async function endpoints(
+    context: APIRequestContext,
+    proxyCode = 'TMIS'
+): Promise<EndpointGroup[]> {
     return (await getProviderEndpoints(context, {
-        proxyCode: 'TMIS',
+        proxyCode,
     })) as EndpointGroup[]
 }
 
@@ -252,7 +262,181 @@ export async function checkPrerequisite(
             'unknown',
             'Flow mode is verified by the cancellation response'
         )
-    } catch {
-        return result(id, 'unknown', `Prerequisite ${id} could not be verified`)
+    } catch (error) {
+        return unavailable(id, error)
+    }
+}
+
+export const MAZDA_PROVIDER_ID = '14439473524072747789'
+
+export interface ProbeOutcome {
+    outcome?: string
+    reasonCode?: string
+}
+
+/**
+ * What the case prerequisites read. The probes send business requests through the flow and
+ * release their own VINs; they are injected so the decision logic is testable offline.
+ */
+export interface CasePrerequisiteDeps {
+    config?: APIRequestContext
+    contractsRouting?: APIRequestContext
+    faultBaseUrl?: string
+    /** Status of `POST <faultProbeUrl>/tmis-token-fault` from the runner. */
+    faultTokenStatus?: () => Promise<number>
+    /** P8 (f): a token-fault-search request and the searches the simulator recorded. */
+    hookProbe?: () => Promise<ProbeOutcome & { searches: number }>
+    /** P9: the delayed search and quote probes, run in parallel. */
+    timeoutProbes?: () => Promise<{ search: ProbeOutcome; quote: ProbeOutcome }>
+}
+
+function unavailable(id: PrerequisiteId, error: unknown): PrerequisiteResult {
+    const detail =
+        error instanceof Error
+            ? String(redactEvidence(error.message.split('\n')[0])).slice(0, 160)
+            : ''
+    const cause =
+        tokenFailureReason(error) ||
+        (detail ? `request failed: ${detail}` : 'request failed')
+    return result(id, 'unknown', `unavailable (${cause})`)
+}
+
+async function checkMazda(
+    context: APIRequestContext
+): Promise<PrerequisiteResult> {
+    const config = await getLocalConfig(context)
+    const keys = new Set(config.items.map((item) => `${item.PK}:${item.SK}`))
+    const present =
+        keys.has(`PROVIDER:${MAZDA_PROVIDER_ID}`) &&
+        keys.has(`LINK:PROVIDER#${MAZDA_PROVIDER_ID}#LENDER#${lenderId}`)
+    return present
+        ? result('P7', 'present', 'Mazda provider and lender link present')
+        : result(
+              'P7',
+              'missing',
+              `Mazda provider ${MAZDA_PROVIDER_ID} or its lender link missing`
+          )
+}
+
+async function checkFaultProvider(
+    deps: CasePrerequisiteDeps
+): Promise<PrerequisiteResult> {
+    const config = deps.config!
+    const [providers, groups, integrators] = await Promise.all([
+        getProviders(config),
+        endpoints(config, 'TMISFAULT'),
+        getIntegrators(config),
+    ])
+    if (!providers.some((item) => item.proxyCode === 'TMISFAULT'))
+        return result('P8', 'missing', 'TMISFAULT provider missing')
+    const listener = origin(deps.faultBaseUrl)
+    for (const route of routes) {
+        const group = groups.find(
+            (item) => item.prefixPath.replace(/^\/+|\/+$/g, '') === route
+        )
+        if (!group?.providerApiEndpoints.length)
+            return result(
+                'P8',
+                'missing',
+                `TMISFAULT ${route} endpoint missing`
+            )
+        if (
+            group.providerApiEndpoints.some(
+                (item) =>
+                    !listener || origin(item.authRequest?.url) !== listener
+            )
+        )
+            return result(
+                'P8',
+                'missing',
+                `TMISFAULT ${route} token URL is not the fault listener ${deps.faultBaseUrl}`
+            )
+    }
+    const clientId = readVar('UAP_INTEGRATOR_CLIENT_ID')
+    const allowed = integrators.some(
+        (item) =>
+            item.auth0Id === clientId &&
+            item.isActive &&
+            (item.hasUnlimitedProviderAccess ||
+                (item.allowedProviderProxyCodes ?? []).includes('TMISFAULT'))
+    )
+    if (!allowed)
+        return result(
+            'P8',
+            'missing',
+            'the Contracts Routing integrator does not allow TMISFAULT'
+        )
+    const status = await deps.faultTokenStatus!()
+    if (status !== 401)
+        return result(
+            'P8',
+            'missing',
+            `fault listener answered ${status || 'nothing'}, not 401 (npm run sim:up; SIM_FAULT_PORT)`
+        )
+    const probe = await deps.hookProbe!()
+    const answer = `${probe.outcome ?? 'no outcome'} / ${probe.reasonCode ?? 'no reason'}`
+    if (probe.searches !== 0)
+        return result(
+            'P8',
+            'missing',
+            `local fault hook inactive (probe: ${answer}, ${probe.searches} search call(s) at the simulator)`
+        )
+    if (
+        probe.outcome !== 'retry_later' ||
+        probe.reasonCode !== 'PROVIDER_TOKEN_FAILURE'
+    )
+        return {
+            ...result('P8', 'present', 'TMISFAULT and local hooks verified'),
+            tokenFailure: `hook probe reached TMISFAULT but gave ${answer}, not retry_later / PROVIDER_TOKEN_FAILURE (the UAP build does not report ProviderToken.Failure)`,
+        }
+    return result('P8', 'present', 'TMISFAULT and local hooks verified')
+}
+
+async function checkTimeouts(
+    deps: CasePrerequisiteDeps
+): Promise<PrerequisiteResult> {
+    const { search, quote } = await deps.timeoutProbes!()
+    for (const [name, probe, expected, seconds] of [
+        ['search', search, 'EXPIRED_BEFORE_CANCEL_DATE', 15],
+        ['quote', quote, 'REFUND_BELOW_MINIMUM', 11],
+    ] as const) {
+        if (probe.reasonCode === expected) continue
+        return result(
+            'P9',
+            'missing',
+            probe.reasonCode === 'PROVIDER_TIMEOUT'
+                ? `effective ${name} timeout not above ${seconds} s`
+                : `${name} timeout probe gave ${probe.outcome ?? 'no outcome'} / ${probe.reasonCode ?? 'no reason'}`
+        )
+    }
+    return result('P9', 'present', 'raised search and quote timeouts verified')
+}
+
+/** P7–P9: checked only by the cases that require them (contracts/prerequisites.md). */
+export async function checkCasePrerequisite(
+    id: 'P7' | 'P8' | 'P9',
+    deps: CasePrerequisiteDeps
+): Promise<PrerequisiteResult> {
+    try {
+        if (id === 'P7') {
+            if (!deps.contractsRouting)
+                return result(id, 'unknown', 'unavailable (Contracts Routing)')
+            return await checkMazda(deps.contractsRouting)
+        }
+        if (id === 'P8') {
+            if (
+                !deps.config ||
+                !deps.faultTokenStatus ||
+                !deps.hookProbe ||
+                !deps.faultBaseUrl
+            )
+                return result(id, 'unknown', 'unavailable (UAP or simulator)')
+            return await checkFaultProvider(deps)
+        }
+        if (!deps.timeoutProbes)
+            return result(id, 'unknown', 'unavailable (Contracts Routing)')
+        return await checkTimeouts(deps)
+    } catch (error) {
+        return unavailable(id, error)
     }
 }

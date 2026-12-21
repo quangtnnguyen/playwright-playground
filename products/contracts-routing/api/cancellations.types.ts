@@ -42,7 +42,7 @@ export interface CancellationResponse {
     message: string | null
     contract: Record<string, unknown> | null
     quote: Record<string, unknown> | null
-    calculatedPayee: Record<string, unknown> | null
+    calculatedPayee: 'Customer' | 'Lender' | 'Dealer' | null
     refNumber: string | null
 }
 
@@ -53,3 +53,44 @@ export interface CancellationError {
     detail: string | null
     errors: Record<string, string[]> | null
 }
+
+/** Contracts Routing's problem titles (OpenAPI v1.9). */
+export type CancellationErrorTitle =
+    | 'General.Validation'
+    | 'Provider.Unsupported'
+    | 'Caller.Unauthorized'
+    | 'Caller.Forbidden'
+    | 'Provider.NotFound'
+    | 'General.NotFound'
+    | 'General.Unexpected'
+
+interface LocalLogBase {
+    level: string
+    message: string
+    timestamp: string
+    correlation_id: string
+}
+
+/** One structured row of `GET /__local/logs` (local stack only). */
+export type LocalLogEntry =
+    | (LocalLogBase & {
+          message: 'cancellation_request'
+          vin: string | null
+          agreement_number: string | null
+          product_type: string | null
+          outcome: CancellationResponse['outcome']
+          reason_code: string
+          cancel_call_status: CancellationResponse['cancelCallStatus']
+          calculated_payee: 'Customer' | 'Lender' | 'Dealer' | null
+          refund_due: string | null
+          cancel_fee: string | null
+          http_status: number
+      })
+    | (LocalLogBase & {
+          message: 'uap_call'
+          operation: 'search' | 'quote' | 'cancel'
+          http_status: number | null
+          duration_ms: number
+          result: string
+      })
+    | (LocalLogBase & { message: string; [field: string]: unknown })
