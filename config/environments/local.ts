@@ -42,6 +42,17 @@ export const local: Environment = {
             audienceVars: ['AUTH0_AUDIENCE', 'AUTH_AUDIENCE'],
             bodyFormat: 'json',
         },
+        // The configuration API may trust its own issuer (fis-local fake auth: the scoped issuer).
+        'uap-config-issuer': {
+            id: 'uap-config-issuer',
+            tokenUrlVars: [
+                'UAP_CONFIG_TOKEN_URL',
+                'AUTH0_TOKEN_URL',
+                'AUTH_URL',
+            ],
+            audienceVars: ['AUTH0_AUDIENCE', 'AUTH_AUDIENCE'],
+            bodyFormat: 'json',
+        },
     },
     cleanupTargets: {
         'uap-standard-proxy': {
