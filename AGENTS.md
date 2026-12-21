@@ -20,6 +20,7 @@ For unfamiliar or complex features, research existing open-source projects on Gi
 - `npm run seed` / `npm run seed:restore` — prepare or restore flow prerequisites.
 - `npm run sim:certs`, `npm run sim:up`, `npm run sim:down` — prepare and manage the provider simulator.
 - `npm run report` — open the newest per-run HTML report.
+- `npm run relationships:doc` — regenerate `relationships/README.md` from `relationships/map.ts`.
 - `npx playwright test --project=uap-standard-proxy-api -g "TC-3.1"` — run a case.
 - `npx tsc --noEmit` — typecheck.
 - `npx prettier --check <changed files>` — check formatting (4 spaces, single quotes, no semicolons).
@@ -29,10 +30,21 @@ CI uses one retry and two workers when `CI` is set. No separate lint step is con
 ## Layout and aliases
 
 - `tests/<product>/<layer>/` contains suites and adjacent `<suite>.plan.md` files.
-- `tests/_setup/` contains preflights; `tests/_platform/` contains offline self-checks.
-- `products/registry.ts` registers product descriptors, surfaces, identities, and cleanup strategies.
+- `tests/_setup/` contains preflights; `tests/_platform/` contains offline self-checks of the infrastructure itself (project generation, tags-and-plans, traceability, simulator safety, reporter, teardown). Run `npm run test:platform` after changing `config/`, `shared/`, `products/registry.ts`, `relationships/`, `simulator/`, or test conventions; these checks enforce the plan and tag rules below.
+- `products/registry.ts` registers product descriptors, surfaces, identities, and cleanup strategies. Each `products/<id>/product.ts` is the single source of truth for its product; typed clients live in `products/<id>/api/`, page models in `products/<id>/pages/`. Product IDs: `uap-standard-proxy`, `transformer`, `contracts-routing`, `express-recoveries`.
 - `config/` contains environment bindings and project generation; `shared/` contains cross-product infrastructure.
+- `relationships/map.ts` drives `TEST_IMPACTED_BY` (`impact.ts`) and the generated relationship document (`npm run relationships:doc`).
+- `specs/NNN-*/` holds Spec Kit feature artifacts (spec, plan, tasks, quickstart, contracts), driven by `.specify/` and the `speckit-*` skills. Each feature's `quickstart.md` holds its validation procedure.
 - `@fixtures` → `fixtures/index.ts`; `@config` and `@config/*` → `config/`; `@shared/*` → `shared/`; `@products/*` → `products/`; `@simulator/*` → `simulator/`; `@relationships/*` → `relationships/`.
+
+## How a run is assembled
+
+- Projects are generated, not hand-written: `playwright.config.ts` calls `buildProjects()` in `config/selection.ts`, which combines the environment (`config/environments/<env>.ts`), the registry, and the selection variables. Add suites by registering surfaces and products, not by editing the config. Inspect the result with `npx playwright test --list`.
+- Each product gets a `<product>-preflight` project (`tests/_setup/preflight.setup.ts`, health checks filtered to the selected surfaces). `<product>-api` and `<product>-ui` depend on it; a real-auth UI project depends on `<product>-ui-session` instead. `cross-product` depends on `provider-simulator` and every flow owner's preflight, and its grep comes from `@flow:<id>` tags. `seed`, `platform`, and setup projects are `default: false` and run only when named with `--project` or pulled in as a dependency.
+- `global-setup.ts` walks the selected projects and their dependencies to find the surfaces and identities in use, validates the environment, and starts the run-scoped token broker.
+- `global-teardown.ts` reads the run's resource tracker and renders the per-product cleanup scripts (`shared/cleanup/mongo-script.ts` plus each product's `cleanup.ts`). In a `seed` apply run, resources labelled `seed-prerequisites` are retained rather than scripted.
+- Every artifact is keyed by run ID (`TEST_RUN_ID`, resolved in `config/index.ts`): `test-results/<runId>/`, `playwright-report/<runId>/`, `.test-runs/<runId>/`, `.auth/<env>/<runId>/`, and cleanup script names.
+- `shared/reporting/summary-reporter.ts` prints the run summary: skipped or blocked identities, bypassed or unavailable surfaces, flows not yet covered, and known gaps. JSON and JUnit results go to `test-results/<runId>/`.
 
 ## Authentication and fixtures
 
