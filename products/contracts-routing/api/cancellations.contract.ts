@@ -45,7 +45,6 @@ export const OUTCOME_REASONS: Record<
 
 export const ERROR_TITLES: CancellationErrorTitle[] = [
     'General.Validation',
-    'Provider.Unsupported',
     'Caller.Unauthorized',
     'Caller.Forbidden',
     'Provider.NotFound',

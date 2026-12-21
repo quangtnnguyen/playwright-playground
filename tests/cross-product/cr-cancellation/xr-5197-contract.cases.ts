@@ -145,27 +145,35 @@ export const rows: readonly CancellationCase[] = [
     // AC07 provider header
     {
         id: 'TC-7.1',
-        title: 'Missing X-Api-Provider is rejected',
+        title: 'Missing X-Api-Provider is accepted',
         purpose: 'regression',
         ac: 'AC07',
         legacy: 'XR-5197-AC07-full-missing-x-api-provider-is-rejected',
         headers: { 'X-Api-Provider': DROP },
-        tmis: 'not-reached',
-        expect: { status: 400, title: 'Provider.Unsupported' },
+        tmis: {},
+        expect: {
+            outcome: 'cancelled',
+            payee: 'Customer',
+            calls: { search: 1, quote: 1, cancel: 1 },
+        },
+        rewritten:
+            'XR-5465: the integration comes from providerId, so the header is not required; legacy expected 400 Provider.Unsupported',
     },
     {
         id: 'TC-7.2',
-        title: 'Unsupported provider ALLSTATE is rejected',
+        title: 'Provider header ALLSTATE is ignored',
         purpose: 'regression',
         ac: 'AC07',
         legacy: 'XR-5197-AC07-full-unsupported-provider-allstate-is-rejected',
         headers: { 'X-Api-Provider': 'ALLSTATE' },
-        tmis: 'not-reached',
+        tmis: {},
         expect: {
-            status: 400,
-            title: 'Provider.Unsupported',
-            detail: "The X-Api-Provider value 'ALLSTATE' is not supported by this service",
+            outcome: 'cancelled',
+            payee: 'Customer',
+            calls: { search: 1, quote: 1, cancel: 1 },
         },
+        rewritten:
+            'XR-5465: X-Api-Provider is ignored and the integration comes from providerId; legacy expected 400 Provider.Unsupported',
     },
     // AC08 known values
     {

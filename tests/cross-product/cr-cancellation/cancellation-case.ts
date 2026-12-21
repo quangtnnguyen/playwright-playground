@@ -533,6 +533,7 @@ export async function runCancellationCase(
             }
         }
         if (expected.logs) await assertLogs(context!, correlation, expected)
+        const caseResult = { status: response!.status(), body }
         for (const [index, variant] of (row.variants ?? []).entries()) {
             // A failing variant reports its own correlation, response, and logs.
             evidenceCorrelation = `${baseCorrelation}-v${index + 1}`
@@ -542,10 +543,11 @@ export async function runCancellationCase(
                 context!,
                 vin,
                 evidenceCorrelation,
-                extraHeaders,
+                mergeHeaders(extraHeaders, variant.headers),
                 variant,
-                (body) => {
-                    responseEvidence = body
+                caseResult,
+                (variantBody) => {
+                    responseEvidence = variantBody
                 }
             )
         }
@@ -605,6 +607,116 @@ async function assertLogs(
             expect(typeof entry.result, 'uap_call result').toBe('string')
         }
     }
+    if (expected.logs?.resolved) {
+        const resolved = entries.filter(
+            (entry) => entry.message === 'cancellation_resolved'
+        )
+        expect(resolved, 'one cancellation_resolved log entry').toHaveLength(1)
+        assertPartial(
+            'cancellation_resolved log entry',
+            resolved[0],
+            fill(expected.logs.resolved, { vin: '', correlation })
+        )
+    }
+    if (expected.logs?.exactRequestKeys && requests[0])
+        expect(
+            Object.keys(requests[0])
+                .filter((key) => !LOG_ENVELOPE_KEYS.includes(key))
+                .sort(),
+            'cancellation_request keys besides the log envelope'
+        ).toEqual([...REQUEST_LOG_KEYS].sort())
+    if (expected.logs?.absentText?.length) {
+        // Rows without this correlation ID count too, so read the recent window unfiltered.
+        const recent = await getLocalLogs(context, undefined, 300)
+        const leaking = recent.filter((entry) => {
+            const text = JSON.stringify(entry)
+            return expected.logs!.absentText!.some((item) =>
+                text.includes(item)
+            )
+        })
+        expect(
+            leaking.map((entry) => `${entry.message} ${entry.correlation_id}`),
+            'log rows that contain the absent text'
+        ).toEqual([])
+    }
+}
+
+/** `log_events.RequestRecord.fields()` in Contracts Routing: the twelve keys, nothing else. */
+const REQUEST_LOG_KEYS = [
+    'correlation_id',
+    'caller_id',
+    'vin',
+    'agreement_number',
+    'product_type',
+    'outcome',
+    'reason_code',
+    'cancel_call_status',
+    'calculated_payee',
+    'refund_due',
+    'cancel_fee',
+    'http_status',
+] as const
+
+/** Keys the logger adds to every row (AWS Lambda Powertools), not part of a record's own fields. */
+const LOG_ENVELOPE_KEYS: readonly string[] = [
+    'api_request_id',
+    'cold_start',
+    'function_arn',
+    'function_memory_size',
+    'function_name',
+    'function_request_id',
+    'level',
+    'location',
+    'message',
+    'service',
+    'timestamp',
+    'xray_trace_id',
+]
+
+/** The case's headers with a variant's changes over them; `DROP` omits the header. */
+export function mergeHeaders(
+    base: Record<string, string | null>,
+    changes: CaseVariant['headers'] = {}
+): Record<string, string | null> {
+    const merged = { ...base }
+    for (const [name, value] of Object.entries(changes))
+        merged[name] = value === DROP ? null : value
+    return merged
+}
+
+/** JSON with object keys sorted, so key order alone never makes two bodies differ. */
+function canonical(value: unknown): string {
+    return JSON.stringify(value, (_key, item: unknown) =>
+        item && typeof item === 'object' && !Array.isArray(item)
+            ? Object.fromEntries(
+                  Object.entries(item).sort(([a], [b]) => a.localeCompare(b))
+              )
+            : item
+    )
+}
+
+/** Status and body equal to the case's; `correlationId` differs by design and is left out. */
+export function sameBodyProblems(
+    actual: { status: number; body: unknown },
+    expected: { status: number; body: unknown }
+): string[] {
+    const strip = (body: unknown) => {
+        if (!body || typeof body !== 'object' || Array.isArray(body))
+            return body
+        const { correlationId: _ignored, ...rest } = body as Record<
+            string,
+            unknown
+        >
+        return rest
+    }
+    const want = canonical(strip(expected.body))
+    const got = canonical(strip(actual.body))
+    return [
+        ...(actual.status === expected.status
+            ? []
+            : [`status ${actual.status}, the case's ${expected.status}`]),
+        ...(got === want ? [] : [`body ${got}, the case's ${want}`]),
+    ]
 }
 
 async function runVariant(
@@ -614,6 +726,7 @@ async function runVariant(
     correlation: string,
     headers: Record<string, string | null>,
     variant: CaseVariant,
+    caseResult: { status: number; body: unknown },
     onResponse: (body: unknown) => void
 ): Promise<void> {
     try {
@@ -626,8 +739,26 @@ async function runVariant(
         )
         const body = await parse(response)
         onResponse(body)
-        assertResponse(response, body, variant.expect, vin)
         const expected = variant.expect
+        assertResponse(
+            response,
+            body,
+            {
+                ...expected,
+                status:
+                    expected.status ??
+                    (expected.sameBodyAsCase ? caseResult.status : 200),
+            },
+            vin
+        )
+        if (expected.sameBodyAsCase)
+            expect(
+                sameBodyProblems(
+                    { status: response.status(), body },
+                    caseResult
+                ),
+                'the same response as the case'
+            ).toEqual([])
         if (expected.payee !== undefined)
             expect(
                 (body as { calculatedPayee?: unknown }).calculatedPayee,

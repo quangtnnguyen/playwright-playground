@@ -52,13 +52,15 @@ Validation failures below are 400 `General.Validation` naming the listed fields,
 
 ## 7. Provider header
 
-### TC-7.1 — Missing X-Api-Provider is rejected
+Since XR-5465 the service takes the integration from `providerId` and ignores `X-Api-Provider`; the legacy requests expected 400 `Provider.Unsupported`. The full XR-5465 coverage is `xr-5465-provider-header`.
 
-**Request changes:** no X-Api-Provider header. **Expected:** 400 `Provider.Unsupported`; no provider call.
+### TC-7.1 — Missing X-Api-Provider is accepted
 
-### TC-7.2 — Unsupported provider ALLSTATE is rejected
+**Request changes:** no X-Api-Provider header. **Expected:** 200 `cancelled`, payee Customer; one search, quote and cancel. Rewritten: legacy expected 400 `Provider.Unsupported`.
 
-**Request changes:** X-Api-Provider `ALLSTATE`. **Expected:** 400 `Provider.Unsupported`, detail `The X-Api-Provider value 'ALLSTATE' is not supported by this service`; no provider call.
+### TC-7.2 — Provider header ALLSTATE is ignored
+
+**Request changes:** X-Api-Provider `ALLSTATE`. **Expected:** 200 `cancelled`, payee Customer; one search, quote and cancel. Rewritten: legacy expected 400 `Provider.Unsupported`.
 
 ## 8. Known values
 

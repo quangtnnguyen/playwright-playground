@@ -96,6 +96,12 @@ export interface ExpectedOutcome {
     logs?: {
         request?: PartialMatch
         uapCalls?: readonly Operation[]
+        /** The one `cancellation_resolved` entry. */
+        resolved?: PartialMatch
+        /** `cancellation_request` has exactly its twelve keys plus the log envelope. */
+        exactRequestKeys?: boolean
+        /** Text that appears in no row of the recent log window, whatever its correlation ID. */
+        absentText?: readonly string[]
     }
     /** Response time limit of the business request. */
     maxMs?: number
@@ -105,12 +111,18 @@ export interface ExpectedOutcome {
 export interface CaseVariant {
     label: string
     request: RequestChanges
+    /** Changes over the case's headers; `DROP` omits the header. */
+    headers?: Pick<HeaderChanges, 'X-Api-Provider'>
     expect: {
         status?: number
+        /** The case's status, and its body except `correlationId`. */
+        sameBodyAsCase?: true
         outcome?: CancellationResponse['outcome']
         reasonCode?: string
         cancelCallStatus?: CancellationResponse['cancelCallStatus']
         errors?: readonly string[]
+        title?: CancellationErrorTitle
+        detail?: string
         /** `calculatedPayee`. */
         payee?: CancellationResponse['calculatedPayee']
         /** Calls this variant added. */
