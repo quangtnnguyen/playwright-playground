@@ -179,6 +179,112 @@ test('flow setup failures report the hop and correlation without leaking secrets
     }
 })
 
+test('a failing variant payee is reported with the variant evidence', async () => {
+    const vin = 'PWT12345678901234'
+    const evidence: Array<{ response: unknown; correlationId: string }> = []
+    // Every response pays the customer and echoes the correlation ID it was sent.
+    const context = {
+        post: async (
+            _url: string,
+            options: { headers: Record<string, string> }
+        ) => {
+            const correlationId = options.headers['X-Correlation-ID']
+            const body = {
+                correlationId,
+                vin,
+                productType: 'VSC',
+                outcome: 'cancelled',
+                reasonCode: 'CANCEL_CASE_CREATED',
+                cancelCallStatus: 'sent_succeeded',
+                retryable: false,
+                message: null,
+                contract: {
+                    agreementNumber: 'PWT00001',
+                    status: 'Active',
+                    mappedStatus: 'Active',
+                    resolutionCode: 'Active',
+                    resolutionDescription: 'Active',
+                    providerCancelDate: null,
+                    providerExpireDate: '2029-01-15',
+                    retailCost: '1000.00',
+                    termMonths: '60',
+                },
+                quote: {
+                    refundDue: '250.00',
+                    cancelFee: '25.00',
+                    cancelPercent: '25.0',
+                    providerObligation: '50.00',
+                    dealerObligation: '100.00',
+                },
+                calculatedPayee: 'Customer',
+                refNumber: 'PWT-CANCEL',
+            }
+            return {
+                status: () => 200,
+                url: () =>
+                    'http://localhost/v1/product-contracts/cancellations',
+                headers: () => ({ 'x-correlation-id': correlationId }),
+                text: async () => JSON.stringify(body),
+            }
+        },
+        get: async () => ({ ok: () => false }),
+    }
+    const fixtures = {
+        flowPreflight: async () => {},
+        liveRouteProbe: async () => {},
+        tmisScenario: async () => ({ vin, stubIds: [] }),
+        tmisSimulator: { calls: async () => [] },
+        correlationId: 'pwt-correlation',
+        surfaceContext: async () => context,
+        skipStubMode: () => {},
+        attachFlowEvidence: async (item: {
+            response: unknown
+            correlationId: string
+        }) => {
+            evidence.push(item)
+            return `failing hop: test | correlation id: ${item.correlationId}`
+        },
+    } as unknown as CancellationCaseFixtures
+    const row: CancellationCase = {
+        id: 'TC-1.1',
+        title: 'Sample',
+        purpose: 'regression',
+        ac: 'AC01',
+        legacy: [],
+        tmis: {},
+        expect: { payee: 'Customer' },
+        variants: [{ label: 'no payee', request: {}, expect: { payee: null } }],
+    }
+    const error = await runCancellationCase(fixtures, row).catch(
+        (reason: unknown) => reason
+    )
+    expect(error).toBeInstanceOf(Error)
+    expect((error as Error).message).toContain('variant no payee:')
+    expect((error as Error).message).toContain('calculatedPayee')
+    expect(evidence).toHaveLength(1)
+    expect(evidence[0].correlationId).toBe('pwt-correlation-v1')
+    expect(evidence[0].response).toMatchObject({
+        correlationId: 'pwt-correlation-v1',
+    })
+})
+
+test('a party change merges, and only dropped keys leave the party', () => {
+    const base = cancellationRequest('PWT12345678901234')
+    expect(
+        applyChanges(base, {
+            customer: {
+                firstName: DROP,
+                lastName: DROP,
+                addressLine1: DROP,
+                city: DROP,
+                state: DROP,
+                zipCode: DROP,
+            },
+        }).customer
+    ).toEqual({})
+    expect(applyChanges(base, { customer: {} }).customer).toEqual(base.customer)
+})
+
 test('scenario teardown reports cleanup failures and still releases owned mappings', async () => {
     let releases = 0
     const attached: string[] = []

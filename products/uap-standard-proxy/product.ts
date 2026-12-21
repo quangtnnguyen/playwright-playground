@@ -38,7 +38,7 @@ export const uapStandardProxy: Product = {
         {
             id: 'uap-config-admin',
             product: 'uap-standard-proxy',
-            provider: 'auth0-dev',
+            provider: 'uap-config-issuer',
             clientIdVars: ['UAP_CONFIG_CLIENT_ID', 'AUTH_CLIENT_ID'],
             clientSecretVars: [
                 'UAP_CONFIG_CLIENT_SECRET',
@@ -57,7 +57,7 @@ export const uapStandardProxy: Product = {
         {
             id: 'uap-config-reader',
             product: 'uap-standard-proxy',
-            provider: 'auth0-dev',
+            provider: 'uap-config-issuer',
             clientIdVars: ['UAP_CONFIG_READER_CLIENT_ID'],
             clientSecretVars: ['UAP_CONFIG_READER_CLIENT_SECRET'],
             scopes: ['read:configs'],

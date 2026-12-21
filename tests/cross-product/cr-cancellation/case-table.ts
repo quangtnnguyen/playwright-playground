@@ -111,6 +111,8 @@ export interface CaseVariant {
         reasonCode?: string
         cancelCallStatus?: CancellationResponse['cancelCallStatus']
         errors?: readonly string[]
+        /** `calculatedPayee`. */
+        payee?: CancellationResponse['calculatedPayee']
         /** Calls this variant added. */
         calls?: { search?: number; quote?: number; cancel?: number }
         /** PartialMatch match on this variant's cancel call. */

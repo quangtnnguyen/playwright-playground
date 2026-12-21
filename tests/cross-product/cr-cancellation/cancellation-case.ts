@@ -533,15 +533,22 @@ export async function runCancellationCase(
             }
         }
         if (expected.logs) await assertLogs(context!, correlation, expected)
-        for (const [index, variant] of (row.variants ?? []).entries())
+        for (const [index, variant] of (row.variants ?? []).entries()) {
+            // A failing variant reports its own correlation, response, and logs.
+            evidenceCorrelation = `${baseCorrelation}-v${index + 1}`
+            responseEvidence = null
             await runVariant(
                 fixtures,
                 context!,
                 vin,
-                `${baseCorrelation}-v${index + 1}`,
+                evidenceCorrelation,
                 extraHeaders,
-                variant
+                variant,
+                (body) => {
+                    responseEvidence = body
+                }
             )
+        }
     } catch (error) {
         await fail(error)
     }
@@ -606,19 +613,26 @@ async function runVariant(
     vin: string,
     correlation: string,
     headers: Record<string, string | null>,
-    variant: CaseVariant
+    variant: CaseVariant,
+    onResponse: (body: unknown) => void
 ): Promise<void> {
-    const before = await fixtures.tmisSimulator.calls(vin)
-    const response = await postCancellation(
-        context,
-        applyChanges(cancellationRequest(vin), variant.request),
-        correlation,
-        headers
-    )
-    const body = await parse(response)
     try {
+        const before = await fixtures.tmisSimulator.calls(vin)
+        const response = await postCancellation(
+            context,
+            applyChanges(cancellationRequest(vin), variant.request),
+            correlation,
+            headers
+        )
+        const body = await parse(response)
+        onResponse(body)
         assertResponse(response, body, variant.expect, vin)
         const expected = variant.expect
+        if (expected.payee !== undefined)
+            expect(
+                (body as { calculatedPayee?: unknown }).calculatedPayee,
+                'calculatedPayee'
+            ).toEqual(expected.payee)
         if (expected.errors)
             expect(
                 Object.keys((body as { errors?: object }).errors ?? {}),
