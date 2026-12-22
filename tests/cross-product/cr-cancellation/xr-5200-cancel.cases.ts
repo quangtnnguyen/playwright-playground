@@ -37,6 +37,21 @@ const DEFAULT_LENDER =
 const DEALER_DATA =
     'dealer payee details are the repository request data (PWT Dealer, 2 Example Way, Example TX 75002)'
 
+const DEALER_UNCHECKED =
+    'XR-5490 stopped validating the dealer payee, so it is cancelled without the missing part; legacy expected MISSING_PAYEE_DATA'
+
+/** A dealer payee is cancelled; the given `payeeDetails` keys must be absent. */
+function dealerCancelled(absent: Record<string, undefined>) {
+    return {
+        outcome: 'cancelled',
+        reasonCode: 'CANCEL_CASE_CREATED',
+        cancelCallStatus: 'sent_succeeded',
+        payee: 'Dealer',
+        calls: { cancel: 1 },
+        cancelBody: { payeeDetails: absent },
+    } as const
+}
+
 const unknown = {
     outcome: 'error',
     reasonCode: 'CANCEL_RESULT_UNKNOWN',
@@ -180,21 +195,21 @@ export const rows: readonly CancellationCase[] = [
         expect: { cancelBody: { payeeDetails: { addressLine2: 'Suite 5' } } },
         rewritten: DEFAULT_LENDER,
     },
-    // AC04 incomplete payee data: quoted, never cancelled
+    // AC04 payee data: only an incomplete customer or lender stops the cancel
     {
         id: 'TC-4.1',
-        title: 'Dealer without a name is missing payee data',
+        title: 'Dealer without a name is cancelled',
         purpose: 'regression',
         ac: 'AC04',
         legacy: 'XR-5200-AC04-cancel-dealer-without-name-is-missing-payee-data',
         request: { lenderId: UNCONFIGURED_LENDER, dealer: { name: DROP } },
         tmis: {},
-        expect: missingPayee,
-        rewritten: DEFAULT_LENDER,
+        expect: dealerCancelled({ payeeName: undefined }),
+        rewritten: `${DEFAULT_LENDER}; ${DEALER_UNCHECKED}`,
     },
     {
         id: 'TC-4.2',
-        title: 'Dealer without address, city, or state is missing payee data',
+        title: 'Dealer without address, city, or state is cancelled',
         purpose: 'regression',
         ac: 'AC04',
         legacy: 'XR-5200-AC04-cancel-dealer-without-address-city-state-or-zip-is-missing-payee-data',
@@ -203,7 +218,7 @@ export const rows: readonly CancellationCase[] = [
             dealer: { addressLine1: DROP },
         },
         tmis: {},
-        expect: missingPayee,
+        expect: dealerCancelled({ addressLine1: undefined }),
         variants: [
             {
                 label: 'without dealer.city',
@@ -211,7 +226,7 @@ export const rows: readonly CancellationCase[] = [
                     lenderId: UNCONFIGURED_LENDER,
                     dealer: { city: DROP },
                 },
-                expect: { ...missingPayee, calls: { cancel: 0 } },
+                expect: dealerCancelled({ city: undefined }),
             },
             {
                 label: 'without dealer.state',
@@ -219,7 +234,7 @@ export const rows: readonly CancellationCase[] = [
                     lenderId: UNCONFIGURED_LENDER,
                     dealer: { state: DROP },
                 },
-                expect: { ...missingPayee, calls: { cancel: 0 } },
+                expect: dealerCancelled({ state: undefined }),
             },
             {
                 // XR-5439: a dealer payee may have no ZIP; the cancel is sent without the key.
@@ -228,16 +243,10 @@ export const rows: readonly CancellationCase[] = [
                     lenderId: UNCONFIGURED_LENDER,
                     dealer: { zipCode: DROP },
                 },
-                expect: {
-                    outcome: 'cancelled',
-                    reasonCode: 'CANCEL_CASE_CREATED',
-                    cancelCallStatus: 'sent_succeeded',
-                    calls: { cancel: 1 },
-                    cancelBody: { payeeDetails: { zip: undefined } },
-                },
+                expect: dealerCancelled({ zip: undefined }),
             },
         ],
-        rewritten: `${DEFAULT_LENDER}; the ZIP variant follows XR-5439 (a dealer payee may have no ZIP), which legacy predates`,
+        rewritten: `${DEFAULT_LENDER}; ${DEALER_UNCHECKED}`,
     },
     {
         id: 'TC-4.3',

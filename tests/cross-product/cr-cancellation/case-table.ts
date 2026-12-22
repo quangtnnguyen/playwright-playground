@@ -44,7 +44,7 @@ type PartyChanges = {
 export type RequestChanges = {
     [K in Exclude<keyof CancellationRequest, 'vin'>]?:
         | (CancellationRequest[K] extends CancellationParty
-              ? PartyChanges
+              ? PartyChanges | (K extends 'dealer' ? null : never)
               : CancellationRequest[K])
         | Drop
 }

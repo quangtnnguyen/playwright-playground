@@ -68,7 +68,7 @@ Every case: reason Payoff, so the customer is the payee.
 
 **Request changes:** unconfigured lender; customer first name, last name and ZIP removed; dealer ZIP removed. **Expected:** `cancelled`, payee Dealer, one cancel call whose `payeeDetails` are `Selling Dealer`, `PWT Dealer`, `2 Example Way`, `Example`, `TX`, with no `zip` key. **Variants:** dealer ZIP `null`; `''`. Each is `cancelled`, payee Dealer, and its cancel has no `zip` key.
 
-**Covered elsewhere:** a dealer ZIP that is present is sent (`xr-5200-cancel` TC-2.1). A dealer without a name, address line 1, city or state is missing payee data (`xr-5200-cancel` TC-4.1, TC-4.2).
+**Covered elsewhere:** a dealer ZIP that is present is sent (`xr-5200-cancel` TC-2.1). A dealer without a name, address line 1, city or state is cancelled without it (`xr-5490-dealer-payee` TC-1.1 to TC-1.4).
 
 ## 5. Name tie-break without names
 
