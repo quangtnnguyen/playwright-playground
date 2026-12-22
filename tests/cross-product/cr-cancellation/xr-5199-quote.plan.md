@@ -155,9 +155,9 @@ T002 (P7). **Provider replies:** quote `success: true` without refund, fee, or o
 
 **Provider replies:** quote `quoteFailed('18', 'Resource access exception has occured.')`. **Expected:** quote failure, `PROVIDER_QUOTE_ERROR`, that message.
 
-### TC-4.17 — Dropped connection is a UAP error
+### TC-4.17 — Dropped connection is a temporary error
 
-**Provider replies:** quote `dropped()`. **Expected:** quote failure, `error`, `UAP_ERROR`, the message includes `The upstream server returned an invalid response`. _Rewritten:_ UAP answers the dropped connection with its own 502, and Contracts Routing treats a UAP-made quote failure of any status as final `UAP_ERROR`; the legacy check expected `PROVIDER_TEMPORARY_ERROR`.
+**Provider replies:** quote `dropped()`. **Expected:** quote failure, `retry_later`, `PROVIDER_TEMPORARY_ERROR`. UAP answers with its own 502 but does not mark a failed provider call as a UAP error.
 
 ## 5. A quote with values and an error
 

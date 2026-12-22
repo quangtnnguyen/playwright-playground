@@ -548,20 +548,15 @@ export const rows: readonly CancellationCase[] = [
     },
     {
         id: 'TC-4.17',
-        title: 'Dropped connection is a UAP error',
+        title: 'Dropped connection is a temporary error',
         purpose: 'regression',
         ac: 'AC04',
         legacy: 'XR-5199-AC04-quote-dropped-connection-is-temporary-error',
         tmis: { quote: dropped() },
         expect: quoteFailure({
-            outcome: 'error',
-            reasonCode: 'UAP_ERROR',
-            messageIncludes: [
-                'The upstream server returned an invalid response',
-            ],
+            outcome: 'retry_later',
+            reasonCode: 'PROVIDER_TEMPORARY_ERROR',
         }),
-        rewritten:
-            'UAP answers the dropped connection with its own 502, and Contracts Routing treats a UAP-made quote failure of any status as UAP_ERROR; legacy expected PROVIDER_TEMPORARY_ERROR',
     },
     // AC05 a quote with values stays a quote when it also has an errors entry
     {
