@@ -53,15 +53,15 @@ No cases: asserted inside the section 2 cases.
 
 ## 4. Incomplete payee data
 
-Each case is quoted and never cancelled: `error`, `MISSING_PAYEE_DATA`, `not_sent`, one quote call, no cancel call. The legacy check of a lender without an address in configuration is excluded (it needs a migration-written lender; see `traceability.md`).
+A customer or lender payee with missing data is quoted and never cancelled: `error`, `MISSING_PAYEE_DATA`, `not_sent`, one quote call, no cancel call. A dealer payee is not validated (XR-5490): it is cancelled and the missing part is left out of `payeeDetails`. The legacy check of a lender without an address in configuration is excluded (it needs a migration-written lender; see `traceability.md`).
 
-### TC-4.1 — Dealer without a name is missing payee data
+### TC-4.1 — Dealer without a name is cancelled
 
-**Request changes:** unconfigured lender; dealer name removed.
+**Request changes:** unconfigured lender; dealer name removed. **Expected:** `cancelled`, payee Dealer, one cancel call with no `payeeName`. _Rewritten:_ unconfigured lender set explicitly; legacy expected `MISSING_PAYEE_DATA`.
 
-### TC-4.2 — Dealer without address, city, or state is missing payee data
+### TC-4.2 — Dealer without address, city, or state is cancelled
 
-**Request changes:** unconfigured lender; dealer address line 1 removed. **Variants** (the same VIN, the base request with only the variant's changes): without dealer city and without dealer state each give `MISSING_PAYEE_DATA` with no cancel call. Without dealer ZIP the cancel is sent (`cancelled`, one cancel call) and its `payeeDetails` have no `zip` key. _Rewritten:_ unconfigured lender set explicitly; the ZIP variant follows XR-5439 (a dealer payee may have no ZIP), which the legacy check predates.
+**Request changes:** unconfigured lender; dealer address line 1 removed. **Variants** (the same VIN, the base request with only the variant's changes): without dealer city, without dealer state and without dealer ZIP. Each is `cancelled` with one cancel call whose `payeeDetails` have no key for the removed part. _Rewritten:_ unconfigured lender set explicitly; legacy expected `MISSING_PAYEE_DATA`.
 
 ### TC-4.3 — TMCC-FIS payoff customer without an address is missing payee data
 
