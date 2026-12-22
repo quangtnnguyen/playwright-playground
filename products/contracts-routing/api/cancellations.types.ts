@@ -54,10 +54,9 @@ export interface CancellationError {
     errors: Record<string, string[]> | null
 }
 
-/** Contracts Routing's problem titles (OpenAPI v1.9). */
+/** Contracts Routing's problem titles (OpenAPI v1.14: no `Provider.Unsupported`). */
 export type CancellationErrorTitle =
     | 'General.Validation'
-    | 'Provider.Unsupported'
     | 'Caller.Unauthorized'
     | 'Caller.Forbidden'
     | 'Provider.NotFound'

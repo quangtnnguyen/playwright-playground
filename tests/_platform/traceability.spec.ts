@@ -191,7 +191,8 @@ test('known gap, auth, and hook rows carry their traceability status', () => {
                     note: row.knownGap,
                 })
             }
-            if (row.auth)
+            // A ticket-sourced row (`legacy: []`) has no traceability entry to mark.
+            if (row.auth && [row.legacy].flat().length)
                 expect(entry?.status, `${suite} ${row.id}`).toBe(
                     'skipped (bypass)'
                 )

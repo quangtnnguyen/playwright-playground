@@ -4,12 +4,17 @@ import {
     releaseScenarios,
     disposeSurfaceContexts,
 } from '@fixtures'
+import http from 'node:http'
+import type { AddressInfo } from 'node:net'
+import { request, type APIRequestContext } from '@playwright/test'
 import {
     applyChanges,
     DROP,
     fill,
+    mergeHeaders,
     partialProblems,
     runCancellationCase,
+    sameBodyProblems,
     TODAY,
     type CancellationCaseFixtures,
 } from '../cross-product/cr-cancellation/cancellation-case'
@@ -22,6 +27,7 @@ import { emptySearch } from '@simulator/tmis/scenarios'
 import {
     assertCancellationResponseContract,
     assertOutcomeConsistency,
+    postCancellation,
     type CancellationResponse,
 } from '@products/contracts-routing/api'
 import { cancellationRequest } from '@products/contracts-routing/data/cancellation-request.builder'
@@ -179,46 +185,60 @@ test('flow setup failures report the hop and correlation without leaking secrets
     }
 })
 
-test('a failing variant payee is reported with the variant evidence', async () => {
-    const vin = 'PWT12345678901234'
+/** A cancelled 200 body that pays the customer and echoes the correlation ID. */
+function cancelledBody(vin: string, correlationId: string) {
+    return {
+        correlationId,
+        vin,
+        productType: 'VSC',
+        outcome: 'cancelled',
+        reasonCode: 'CANCEL_CASE_CREATED',
+        cancelCallStatus: 'sent_succeeded',
+        retryable: false,
+        message: null,
+        contract: {
+            agreementNumber: 'PWT00001',
+            status: 'Active',
+            mappedStatus: 'Active',
+            resolutionCode: 'Active',
+            resolutionDescription: 'Active',
+            providerCancelDate: null,
+            providerExpireDate: '2029-01-15',
+            retailCost: '1000.00',
+            termMonths: '60',
+        },
+        quote: {
+            refundDue: '250.00',
+            cancelFee: '25.00',
+            cancelPercent: '25.0',
+            providerObligation: '50.00',
+            dealerObligation: '100.00',
+        },
+        calculatedPayee: 'Customer',
+        refNumber: 'PWT-CANCEL',
+    }
+}
+
+/**
+ * Offline case fixtures: every POST answers `respond(headers)` (default `cancelledBody`), every
+ * posted header set is kept in `posted`, and evidence attachments are kept in `evidence`.
+ */
+function offlineCase(
+    vin: string,
+    respond?: (headers: Record<string, string>) => unknown
+) {
+    const posted: Array<Record<string, string>> = []
     const evidence: Array<{ response: unknown; correlationId: string }> = []
-    // Every response pays the customer and echoes the correlation ID it was sent.
     const context = {
         post: async (
             _url: string,
             options: { headers: Record<string, string> }
         ) => {
+            posted.push(options.headers)
             const correlationId = options.headers['X-Correlation-ID']
-            const body = {
-                correlationId,
-                vin,
-                productType: 'VSC',
-                outcome: 'cancelled',
-                reasonCode: 'CANCEL_CASE_CREATED',
-                cancelCallStatus: 'sent_succeeded',
-                retryable: false,
-                message: null,
-                contract: {
-                    agreementNumber: 'PWT00001',
-                    status: 'Active',
-                    mappedStatus: 'Active',
-                    resolutionCode: 'Active',
-                    resolutionDescription: 'Active',
-                    providerCancelDate: null,
-                    providerExpireDate: '2029-01-15',
-                    retailCost: '1000.00',
-                    termMonths: '60',
-                },
-                quote: {
-                    refundDue: '250.00',
-                    cancelFee: '25.00',
-                    cancelPercent: '25.0',
-                    providerObligation: '50.00',
-                    dealerObligation: '100.00',
-                },
-                calculatedPayee: 'Customer',
-                refNumber: 'PWT-CANCEL',
-            }
+            const body = respond
+                ? respond(options.headers)
+                : cancelledBody(vin, correlationId)
             return {
                 status: () => 200,
                 url: () =>
@@ -245,6 +265,12 @@ test('a failing variant payee is reported with the variant evidence', async () =
             return `failing hop: test | correlation id: ${item.correlationId}`
         },
     } as unknown as CancellationCaseFixtures
+    return { fixtures, posted, evidence }
+}
+
+test('a failing variant payee is reported with the variant evidence', async () => {
+    const vin = 'PWT12345678901234'
+    const { fixtures, evidence } = offlineCase(vin)
     const row: CancellationCase = {
         id: 'TC-1.1',
         title: 'Sample',
@@ -266,6 +292,139 @@ test('a failing variant payee is reported with the variant evidence', async () =
     expect(evidence[0].response).toMatchObject({
         correlationId: 'pwt-correlation-v1',
     })
+})
+
+test('a variant header change goes over the case headers, and only there', async () => {
+    const vin = 'PWT12345678901234'
+    const { fixtures, posted } = offlineCase(vin)
+    const row: CancellationCase = {
+        id: 'TC-1.1',
+        title: 'Sample',
+        purpose: 'regression',
+        ac: 'AC01',
+        legacy: [],
+        headers: { 'X-Api-Provider': DROP },
+        tmis: {},
+        expect: { payee: 'Customer' },
+        variants: [
+            {
+                label: 'ALLSTATE',
+                request: {},
+                headers: { 'X-Api-Provider': 'ALLSTATE' },
+                expect: { sameBodyAsCase: true },
+            },
+            {
+                label: 'unchanged',
+                request: {},
+                expect: { sameBodyAsCase: true },
+            },
+        ],
+    }
+    await runCancellationCase(fixtures, row)
+    expect(posted.map((headers) => headers['X-Api-Provider'])).toEqual([
+        undefined,
+        'ALLSTATE',
+        undefined,
+    ])
+    expect(
+        mergeHeaders({ 'X-Api-Provider': 'TMIS' }, { 'X-Api-Provider': DROP })
+    ).toEqual({
+        'X-Api-Provider': null,
+    })
+})
+
+test('sameBodyAsCase fails on any body difference but correlationId', async () => {
+    const vin = 'PWT12345678901234'
+    const body = cancelledBody(vin, 'one')
+    const reordered = Object.fromEntries(Object.entries(body).reverse())
+    expect(
+        sameBodyProblems(
+            { status: 200, body: { ...reordered, correlationId: 'two' } },
+            { status: 200, body }
+        )
+    ).toEqual([])
+    expect(
+        sameBodyProblems(
+            {
+                status: 200,
+                body: { ...body, quote: { ...body.quote, refundDue: '0.00' } },
+            },
+            { status: 200, body }
+        )
+    ).toHaveLength(1)
+    expect(
+        sameBodyProblems({ status: 404, body }, { status: 200, body })
+    ).toHaveLength(1)
+
+    // Through the runner: the variant's answer differs in one nested field.
+    const { fixtures } = offlineCase(vin, (headers) => {
+        const answer = cancelledBody(vin, headers['X-Correlation-ID'])
+        if (headers['X-Api-Provider'] === 'ALLSTATE')
+            answer.contract.termMonths = '48'
+        return answer
+    })
+    const row: CancellationCase = {
+        id: 'TC-1.1',
+        title: 'Sample',
+        purpose: 'regression',
+        ac: 'AC01',
+        legacy: [],
+        headers: { 'X-Api-Provider': DROP },
+        tmis: {},
+        expect: {},
+        variants: [
+            {
+                label: 'ALLSTATE',
+                request: {},
+                headers: { 'X-Api-Provider': 'ALLSTATE' },
+                expect: { sameBodyAsCase: true },
+            },
+        ],
+    }
+    const error = await runCancellationCase(fixtures, row).catch(
+        (reason: unknown) => reason
+    )
+    expect(error).toBeInstanceOf(Error)
+    expect((error as Error).message).toContain('variant ALLSTATE:')
+    expect((error as Error).message).toContain('the same response as the case')
+})
+
+test('postCancellation sends an empty or blank X-Api-Provider on the wire', async () => {
+    const received: Array<string | undefined> = []
+    const server = http.createServer((req, res) => {
+        const index = req.rawHeaders.findIndex(
+            (name, at) =>
+                at % 2 === 0 && name.toLowerCase() === 'x-api-provider'
+        )
+        received.push(index < 0 ? undefined : req.rawHeaders[index + 1])
+        res.writeHead(200, { 'Content-Type': 'application/json' })
+        res.end('{}')
+    })
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+    const { port } = server.address() as AddressInfo
+    const real = await request.newContext()
+    try {
+        // Playwright's own request context, aimed at the local server instead of the route.
+        const context = {
+            post: (
+                _url: string,
+                options: Parameters<APIRequestContext['post']>[1]
+            ) => real.post(`http://127.0.0.1:${port}/`, options),
+        } as unknown as APIRequestContext
+        const payload = cancellationRequest('PWT12345678901234')
+        for (const value of ['', '   ', 'ALLSTATE'])
+            await postCancellation(context, payload, 'pwt-wire', {
+                'X-Api-Provider': value,
+            })
+        await postCancellation(context, payload, 'pwt-wire', {
+            'X-Api-Provider': null,
+        })
+    } finally {
+        await real.dispose()
+        await new Promise((resolve) => server.close(resolve))
+    }
+    // Node trims the surrounding whitespace, as the service's HTTP parser does.
+    expect(received).toEqual(['', '', 'ALLSTATE', undefined])
 })
 
 test('a party change merges, and only dropped keys leave the party', () => {

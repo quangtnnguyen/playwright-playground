@@ -24,11 +24,16 @@ export async function getLocalConfig(
     return response.json() as Promise<LocalConfigSummary>
 }
 
+/** Local log rows for a correlation ID, or the most recent rows when it is left out. */
 export async function getLocalLogs(
     context: APIRequestContext,
-    correlationId: string
+    correlationId?: string,
+    limit = 200
 ): Promise<LocalLogEntry[]> {
-    const query = new URLSearchParams({ limit: '200', correlationId })
+    const query = new URLSearchParams({
+        limit: String(limit),
+        ...(correlationId === undefined ? {} : { correlationId }),
+    })
     const response = await context.get(
         `${routeUrl('contracts-routing.api', '__local/logs')}?${query}`
     )
