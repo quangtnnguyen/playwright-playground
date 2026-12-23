@@ -30,7 +30,7 @@ Every case uses a fresh synthetic VIN and correlation ID and checks the response
 
 ### TC-1.4 — Missing, null or empty customer fields are not validation errors
 
-**Request changes:** providerId `''`; customer first name removed, last name `null`, ZIP `''`. **Expected:** 400 `General.Validation` listing `providerId`, and no error for `customer.firstName`, `customer.lastName` or `customer.zipCode`; no provider call.
+**Request changes:** providerId `''`; customer first name removed, last name `null`, ZIP `''`. **Expected:** 400 `General.Validation` with exactly one error entry, for `providerId`, so none for `customer.firstName`, `customer.lastName` or `customer.zipCode`; no provider call.
 
 **Covered elsewhere:** a request without a `customer` object is rejected (`xr-5197-contract` TC-6.1). One agreement matched with no customer names is TC-1.1 itself.
 

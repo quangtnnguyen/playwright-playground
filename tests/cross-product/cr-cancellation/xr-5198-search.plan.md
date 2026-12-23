@@ -4,7 +4,7 @@ Migrated from the legacy Postman folder XR-5198 (`legacy-requests.txt`). Cases a
 
 ## Preconditions
 
-- P1–P6 (see `cr-cancellation.plan.md`). TC-3.4 and TC-10.4 use a local stack hook and also need P8; without it they are reported as blocked.
+- P1–P6 (see `cr-cancellation.plan.md`). TC-3.4, TC-10.4, and TC-10.5 use a local stack hook and also need P8. The Mazda provider cases (TC-9.7, TC-13.4) need P7, and TC-9.8 needs P9. A case without its prerequisite is reported as blocked.
 - The request is `cancellationRequest(vin)`: a VSC contract, retail cost 1000.00, contract date 2024-01-15, customer PWT Sample (first PWT, last Sample).
 - Unless a case says otherwise, the provider replies are `happyPath()`: search finds `agreement()` (PWT00001, VSA, Active, retail 1000, effective 2024-01-15), the quote refunds 250.00, and the cancel is accepted. A search reply applies to the first pass only unless a second pass is given; `same` repeats it for pass `Y`.
 - **Quoted on PWT00001** means one quote call for agreement PWT00001. **Ends at the search** means contract and quote are null, the cancel call status is `not_sent`, and there are no quote or cancel calls.
@@ -52,6 +52,42 @@ Every case uses a fresh synthetic VIN and correlation ID and checks the response
 
 **Provider replies:** search agreement without effective or purchase date, both passes. **Expected:** ends at the search: `NONE_MATCHED_CRITERIA`, two searches.
 
+### TC-1.10 — Product type EWT matches EWU
+
+**Request changes:** product type `EWT`. **Provider replies:** search agreement product type `EWU`. **Expected:** quoted on PWT00001.
+
+### TC-1.11 — Product type MNT matches PPM
+
+**Request changes:** product type `MNT`. **Provider replies:** search agreement product type `PPM`. **Expected:** quoted on PWT00001.
+
+### TC-1.12 — Product type PPM matches PPM
+
+**Request changes:** product type `PPM`. **Provider replies:** search agreement product type `PPM`. **Expected:** quoted on PWT00001.
+
+### TC-1.13 — Product type TW matches TWL
+
+**Request changes:** product type `TW`. **Provider replies:** search agreement product type `TWL`. **Expected:** quoted on PWT00001.
+
+### TC-1.14 — Product type TW matches TWP
+
+**Request changes:** product type `TW`. **Provider replies:** search agreement product type `TWP`. **Expected:** quoted on PWT00001.
+
+### TC-1.15 — Product type GAP matches GAP
+
+**Request changes:** product type `GAP`. **Provider replies:** search agreement product type `GAP`. **Expected:** quoted on PWT00001.
+
+### TC-1.16 — Product type KEY matches KEY
+
+**Request changes:** product type `KEY`. **Provider replies:** search agreement product type `KEY`. **Expected:** quoted on PWT00001.
+
+### TC-1.17 — Purchase date 14 days apart matches without an effective date
+
+**Provider replies:** search agreement without `effectiveDate`, purchased 2024-01-29. **Expected:** quoted on PWT00001.
+
+### TC-1.18 — Purchase date 15 days apart does not match
+
+**Provider replies:** search agreement without `effectiveDate`, purchased 2024-01-30, both passes. **Expected:** ends at the search: `NONE_MATCHED_CRITERIA`, two searches.
+
 ## 2. Tolerances
 
 No cases: the tolerances come from configuration (out of scope, see `traceability.md`).
@@ -75,6 +111,10 @@ The first agreement in the search reply is the one that must lose.
 ### TC-3.4 — Voided comes last
 
 **Hook:** correlation ID prefix `voided-search-` makes the local stack map agreement V00000002 to Voided in UAP's reply (needs P8). **Provider replies:** search V00000002 `Pending Review` (Other Person), then PWT00001 `Pending Review` (Another Person). **Expected:** quoted on PWT00001. _Rewritten:_ the first agreement keeps number V00000002 because the hook keys on it.
+
+### TC-3.5 — Active wins over cancelled
+
+**Provider replies:** search PWT00002 Cancelled with `cancellation()` details, then PWT00001 Active. **Expected:** quoted on PWT00001; contract PWT00001, mapped status Active.
 
 ## 4. Name tie-break
 
@@ -164,6 +204,12 @@ Two Active matches; the second (PWT00001) carries the name under test, the first
 
 **Provider replies:** `notFound()`, then `success: false` with VPP0016. **Expected:** ends at the search: `NO_CONTRACT_FOUND`; passes `''`, `Y`.
 
+### TC-8.8 — Agreements without a success key are a search error
+
+**Provider replies:** search HTTP 200 with `agreement()`, an empty errors list and no `success` key. **Expected:** ends at the search: `error`, `PROVIDER_SEARCH_ERROR`, message `Unknown Error from TMIS`, one search.
+
+_Known gap_ `search-without-success`: the local UAP search transformer rejects only `success: false`, so the contract is quoted and a cancel case is created. AC 8 asks for the search error when `success` is false or absent, with or without agreements.
+
 ## 9. Retry later
 
 The legacy fault-code check is excluded: no TMIS fault-code body shape is known (research R13).
@@ -186,7 +232,15 @@ The legacy fault-code check is excluded: no TMIS fault-code body shape is known 
 
 ### TC-9.6 — Transport error is a temporary error
 
-**Provider replies:** search `dropped()` (the connection closes without an answer). **Expected:** ends at the search: `retry_later`, `PROVIDER_TEMPORARY_ERROR`.
+**Provider replies:** search `dropped()` (the connection closes without an answer). **Expected:** ends at the search: `retry_later`, `PROVIDER_TEMPORARY_ERROR`, message `502: The upstream server returned an invalid response`.
+
+### TC-9.7 — T002 HTTP 503 is a temporary error
+
+Mazda provider, T002 (P7). **Provider replies:** search `httpError(503, 'Synthetic service unavailable')`. **Expected:** ends at the search: `retry_later`, `PROVIDER_TEMPORARY_ERROR`, message `503: Synthetic service unavailable`, one search.
+
+### TC-9.8 — No answer within the search timeout is provider timeout
+
+`@timing` (about 20 s, needs P9). **Provider replies:** search `slow(20_000, found(agreement()))`, which arrives after Contracts Routing's 20 s search timeout. **Expected:** ends at the search: `retry_later`, `PROVIDER_TIMEOUT`, one search.
 
 ## 10. Errors
 
@@ -206,6 +260,10 @@ The legacy fault-code check is excluded: no TMIS fault-code body shape is known 
 
 **Hook:** correlation ID prefix `token-fault-search-` sends the search to TMISFAULT, whose token request is refused (needs P8). **Expected:** ends at the search: `retry_later`, `PROVIDER_TOKEN_FAILURE`, no search at the simulator.
 
+### TC-10.5 — Token HTTP 503 is retry later
+
+Bespoke (about 10 s: UAP retries a 503 token answer, but not a 401). The simulator's fault listener is switched from 401 to 503 for this case and back to 401 afterwards. **Hook:** as TC-10.4 (needs P8). **Expected:** ends at the search: `retry_later`, `PROVIDER_TOKEN_FAILURE`, no search at the simulator, and the fault listener answered at least one token request with 503.
+
 ## 11. Agreements with errors
 
 ### TC-11.1 — Success with agreements and errors is used
@@ -223,3 +281,15 @@ The legacy fault-code check is excluded: no TMIS fault-code body shape is known 
 ### TC-13.1 — Search request reaches TMIS as the standard search
 
 **Request changes:** unconfigured lender `99999999999999999`. **Expected:** one search whose body is the case VIN with empty product type, core systems, customer name, agreement number, and agreement status; every call carries `x-brand-id: T`, `x-tenant-id: T001`, `x-channel-id: FIS`, and the correlation ID as `x-upstream-trace-id`. _Rewritten:_ the unconfigured lender (channel FIS) is set explicitly because our default is TMCC-FIS.
+
+### TC-13.2 — Linked lender sends the TMCC-FIS channel
+
+**Expected:** the search, quote, and cancel calls carry `x-brand-id: T`, `x-tenant-id: T001`, and `x-channel-id: TMCC-FIS`. TC-13.1 checks the `FIS` channel of the unconfigured lender.
+
+### TC-13.3 — Lexus provider sends brand L and tenant T001
+
+**Request changes:** provider `14868882622884533874`. **Expected:** the search, quote, and cancel calls carry `x-brand-id: L`, `x-tenant-id: T001`, and `x-channel-id: TMCC-FIS`.
+
+### TC-13.4 — Mazda provider sends brand M and tenant T002
+
+**Request changes:** provider `14439473524072747789` (P7). **Expected:** the search, quote, and cancel calls carry `x-brand-id: M`, `x-tenant-id: T002`, and `x-channel-id: TMCC-FIS`.

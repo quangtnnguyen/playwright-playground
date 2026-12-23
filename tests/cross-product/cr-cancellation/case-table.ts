@@ -9,6 +9,7 @@ import type { TmisReply } from '@simulator/tmis/replies'
 import type { ScenarioSpec } from '@simulator/tmis/scenarios'
 import { knownGaps, type KnownGapId } from './known-gaps'
 import {
+    KnownGapReproduced,
     CASE_VIN,
     CORRELATION,
     DROP,
@@ -34,6 +35,7 @@ export type LocalHook =
     | 'token-fault-quote'
     | 'token-fault-cancel'
     | 'uap-reject-cancel'
+    | 'uap-error-search'
     | 'voided-search'
 
 type PartyChanges = {
@@ -221,6 +223,10 @@ export function validateRows(
             throw new Error(`${row.id}: hook and 'not-reached' are exclusive`)
         if (row.knownGap && !(row.knownGap in knownGaps))
             throw new Error(`${row.id}: unknown known gap ${row.knownGap}`)
+        if (row.knownGap && row.variants?.length)
+            throw new Error(
+                `${row.id}: a known gap describes one response; give each variant its own row`
+            )
     }
 }
 
@@ -242,8 +248,8 @@ export const test = base.extend<{
         },
         use
     ) => {
-        await use((row) =>
-            runCancellationCase(
+        await use(async (row) => {
+            await runCancellationCase(
                 {
                     flowPreflight,
                     liveRouteProbe,
@@ -257,16 +263,18 @@ export const test = base.extend<{
                     attachFlowEvidence,
                 },
                 row
-            )
-        )
+            ).catch((error: unknown) => {
+                // Only a confirmed gap is an expected failure; every other error stays a failure.
+                if (error instanceof KnownGapReproduced)
+                    base.fail(
+                        true,
+                        `known gap ${error.gap}: ${knownGaps[error.gap].description}`
+                    )
+                throw error
+            })
+        })
     },
 })
-
-/** Applies the known-gap expectation of a row: an expected failure naming the gap. */
-export function expectKnownGap(id: KnownGapId | undefined): void {
-    if (!id) return
-    test.fail(true, `known gap ${id}: ${knownGaps[id]}`)
-}
 
 /**
  * One `test.describe('<n>. <title>')` per section, in numeric order, and one test per row titled
@@ -297,14 +305,13 @@ export function defineCaseTests(
                                 ? [
                                       {
                                           type: 'known-gap',
-                                          description: `${row.knownGap}: ${knownGaps[row.knownGap]}`,
+                                          description: `${row.knownGap}: ${knownGaps[row.knownGap].description}`,
                                       },
                                   ]
                                 : [],
                         },
                         async ({ runCancellationCase }) => {
                             if (isTiming(row)) test.slow()
-                            expectKnownGap(row.knownGap)
                             await runCancellationCase(row)
                         }
                     )

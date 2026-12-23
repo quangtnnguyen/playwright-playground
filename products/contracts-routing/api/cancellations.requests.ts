@@ -16,6 +16,25 @@ export async function postCancellation(
     headers: Record<string, string | null> = {}
 ): Promise<APIResponse> {
     assertDataChangesAllowed()
+    return context.post(cancellationUrl(), {
+        data: payload,
+        timeout: CANCELLATION_TIMEOUT_MS,
+        headers: cancellationHeaders(correlationId, headers),
+    })
+}
+
+export function cancellationUrl(): string {
+    return routeUrl(
+        'contracts-routing.api',
+        'v1/product-contracts/cancellations'
+    )
+}
+
+/** The headers `postCancellation` sends, besides the context's own (authorization). */
+export function cancellationHeaders(
+    correlationId: string | null,
+    headers: Record<string, string | null> = {}
+): Record<string, string> {
     const merged: Record<string, string | null> = {
         'X-Api-Provider': 'TMIS',
         ...(correlationId === null
@@ -23,16 +42,9 @@ export async function postCancellation(
             : { 'X-Correlation-ID': correlationId }),
         ...headers,
     }
-    return context.post(
-        routeUrl('contracts-routing.api', 'v1/product-contracts/cancellations'),
-        {
-            data: payload,
-            timeout: CANCELLATION_TIMEOUT_MS,
-            headers: Object.fromEntries(
-                Object.entries(merged).filter(
-                    (entry): entry is [string, string] => entry[1] !== null
-                )
-            ),
-        }
+    return Object.fromEntries(
+        Object.entries(merged).filter(
+            (entry): entry is [string, string] => entry[1] !== null
+        )
     )
 }

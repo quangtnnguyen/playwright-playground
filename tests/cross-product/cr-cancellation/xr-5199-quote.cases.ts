@@ -1,4 +1,6 @@
 import {
+    ECHO_AGREEMENT_NUMBER,
+    ECHO_CANCEL_DATE,
     agreement,
     cancellation,
     dropped,
@@ -10,6 +12,8 @@ import {
     quoteFailed,
     raw,
     refund,
+    reply,
+    slow,
     zeroRefund,
 } from '@simulator/tmis/replies'
 import {
@@ -42,6 +46,9 @@ function quoteFailure(expect: ExpectedOutcome): ExpectedOutcome {
     }
 }
 
+const CODED_MESSAGE =
+    "XR-5512: TMIS's error code comes before its text; legacy expected the message without it"
+
 const retryTomorrow = {
     outcome: 'retry_later',
     reasonCode: 'PROVIDER_QUOTE_RETRY_24_HOURS',
@@ -51,6 +58,20 @@ const notActiveQuoted = {
     outcome: 'not_cancelled',
     reasonCode: 'STATUS_NOT_ACTIVE',
     calls: { quote: 1, cancel: 0 },
+} as const
+
+/** The reason code and message are not agreed yet, so only the stop is checked. */
+const invalidPercent = {
+    outcome: 'error',
+    cancelCallStatus: 'not_sent',
+    calls: { quote: 1, cancel: 0 },
+} as const
+
+const cancelledWithoutPercent = {
+    outcome: 'cancelled',
+    reasonCode: 'CANCEL_CASE_CREATED',
+    calls: { quote: 1, cancel: 1 },
+    quote: { refundDue: '250.00', cancelPercent: null },
 } as const
 
 export const rows: readonly CancellationCase[] = [
@@ -260,6 +281,57 @@ export const rows: readonly CancellationCase[] = [
             calls: { quote: 1, cancel: 1 },
         },
     },
+    {
+        id: 'TC-1.13',
+        title: 'Status in capitals is not active',
+        purpose: 'regression',
+        ac: 'AC01',
+        legacy: [],
+        tmis: { search: { firstPass: found(agreement({ status: 'ACTIVE' })) } },
+        expect: {
+            ...notActiveQuoted,
+            message: 'ACTIVE',
+            contract: { status: 'ACTIVE' },
+        },
+    },
+    {
+        id: 'TC-1.14',
+        title: 'Already cancelled falls back to the customer refund amount',
+        purpose: 'regression',
+        ac: 'AC01',
+        legacy: [],
+        tmis: {
+            search: {
+                firstPass: found(
+                    agreement({
+                        status: 'Cancelled',
+                        cancellationDetails: cancellation({
+                            customerQuotedRefundAmount: undefined,
+                            customerRefundAmount: 700,
+                        }),
+                    })
+                ),
+            },
+        },
+        expect: {
+            outcome: 'not_cancelled',
+            reasonCode: 'ALREADY_CANCELLED',
+            calls: { quote: 0, cancel: 0 },
+            quote: { refundDue: '700.00' },
+        },
+    },
+    {
+        id: 'TC-1.15',
+        title: 'Voided status is not active',
+        purpose: 'regression',
+        ac: 'AC01',
+        legacy: [],
+        tmis: { search: { firstPass: found(agreement({ status: 'Voided' })) } },
+        expect: {
+            ...notActiveQuoted,
+            contract: { status: 'Voided', mappedStatus: 'Voided' },
+        },
+    },
     // AC03 amounts
     {
         id: 'TC-3.1',
@@ -323,6 +395,64 @@ export const rows: readonly CancellationCase[] = [
             },
         },
     },
+    {
+        id: 'TC-3.5',
+        title: 'Missing refund percentage is null and still cancels',
+        purpose: 'regression',
+        ac: 'AC03',
+        legacy: [],
+        tmis: { quote: quote({ refundPercentage: undefined }) },
+        expect: cancelledWithoutPercent,
+    },
+    {
+        id: 'TC-3.6',
+        title: 'Null refund percentage is null and still cancels',
+        purpose: 'regression',
+        ac: 'AC03',
+        legacy: [],
+        tmis: {
+            quote: reply({
+                success: true,
+                agreementCancelQuoteResponses: [
+                    {
+                        agreementNumber: ECHO_AGREEMENT_NUMBER,
+                        agreementStatus: 'Active',
+                        cancelDate: ECHO_CANCEL_DATE,
+                        source: 'Core',
+                        totalCustomerRefund: 250,
+                        customerRefundAmount: 250,
+                        cancelFee: 25,
+                        refundPercentage: null,
+                        adminPortionAmount: 50,
+                        dealerProfitRefundAmount: 100,
+                        zeroRefundReason: null,
+                    },
+                ],
+                errors: [],
+            }),
+        },
+        expect: cancelledWithoutPercent,
+    },
+    {
+        id: 'TC-3.7',
+        title: 'Refund percentage above 100 stops before the cancel',
+        purpose: 'regression',
+        ac: 'AC03',
+        legacy: [],
+        knownGap: 'invalid-refund-percentage',
+        tmis: { quote: quote({ refundPercentage: 150 }) },
+        expect: invalidPercent,
+    },
+    {
+        id: 'TC-3.8',
+        title: 'Negative refund percentage stops before the cancel',
+        purpose: 'regression',
+        ac: 'AC03',
+        legacy: [],
+        knownGap: 'invalid-refund-percentage',
+        tmis: { quote: quote({ refundPercentage: -5 }) },
+        expect: invalidPercent,
+    },
     // AC04 quote failures, by tenant (T002 rows send the Mazda provider)
     {
         id: 'TC-4.1',
@@ -339,8 +469,12 @@ export const rows: readonly CancellationCase[] = [
         purpose: 'regression',
         ac: 'AC04',
         legacy: 'XR-5199-AC04-quote-t001-error-18-host-response-is-retry-tomorrow',
+        rewritten: CODED_MESSAGE,
         tmis: { quote: quoteFailed('18', 'VPP0018: Host Response') },
-        expect: quoteFailure(retryTomorrow),
+        expect: quoteFailure({
+            ...retryTomorrow,
+            message: '18: VPP0018: Host Response',
+        }),
     },
     {
         id: 'TC-4.3',
@@ -350,8 +484,12 @@ export const rows: readonly CancellationCase[] = [
         legacy: 'XR-5199-AC04-quote-t002-error-400-not-inforce-is-retry-tomorrow',
         request: { providerId: MAZDA_PROVIDER },
         requires: ['P7'],
+        rewritten: CODED_MESSAGE,
         tmis: { quote: quoteFailed('400', 'contract is not inforce') },
-        expect: quoteFailure(retryTomorrow),
+        expect: quoteFailure({
+            ...retryTomorrow,
+            message: '400: contract is not inforce',
+        }),
     },
     {
         id: 'TC-4.4',
@@ -359,11 +497,12 @@ export const rows: readonly CancellationCase[] = [
         purpose: 'regression',
         ac: 'AC04',
         legacy: 'XR-5199-AC04-quote-t001-error-400-is-a-quote-error',
+        rewritten: CODED_MESSAGE,
         tmis: { quote: quoteFailed('400', 'Synthetic quote error') },
         expect: quoteFailure({
             outcome: 'error',
             reasonCode: 'PROVIDER_QUOTE_ERROR',
-            message: 'Synthetic quote error',
+            message: '400: Synthetic quote error',
         }),
     },
     {
@@ -374,11 +513,12 @@ export const rows: readonly CancellationCase[] = [
         legacy: 'XR-5199-AC04-quote-t002-error-18-is-a-quote-error',
         request: { providerId: MAZDA_PROVIDER },
         requires: ['P7'],
+        rewritten: CODED_MESSAGE,
         tmis: { quote: quoteFailed('18', 'VPP0018: Host Response') },
         expect: quoteFailure({
             outcome: 'error',
             reasonCode: 'PROVIDER_QUOTE_ERROR',
-            message: 'VPP0018: Host Response',
+            message: '18: VPP0018: Host Response',
         }),
     },
     {
@@ -387,6 +527,7 @@ export const rows: readonly CancellationCase[] = [
         purpose: 'regression',
         ac: 'AC04',
         legacy: 'XR-5199-AC04-quote-success-false-is-a-quote-error',
+        rewritten: CODED_MESSAGE,
         tmis: {
             quote: quoteFailed(
                 'VPP0030',
@@ -396,7 +537,7 @@ export const rows: readonly CancellationCase[] = [
         expect: quoteFailure({
             outcome: 'error',
             reasonCode: 'PROVIDER_QUOTE_ERROR',
-            message: 'Odometer reading is less than the sale odometer',
+            message: 'VPP0030: Odometer reading is less than the sale odometer',
         }),
     },
     {
@@ -446,11 +587,12 @@ export const rows: readonly CancellationCase[] = [
         purpose: 'regression',
         ac: 'AC04',
         legacy: 'XR-5199-AC04-quote-http-429-is-rate-limited',
+        rewritten: CODED_MESSAGE,
         tmis: { quote: httpError(429, 'Synthetic rate limit') },
         expect: quoteFailure({
             outcome: 'retry_later',
             reasonCode: 'PROVIDER_RATE_LIMITED',
-            message: 'Synthetic rate limit',
+            message: '429: Synthetic rate limit',
         }),
     },
     {
@@ -502,8 +644,12 @@ export const rows: readonly CancellationCase[] = [
         legacy: 'XR-5199-AC04-quote-t002-http-400-not-inforce-is-retry-tomorrow',
         request: { providerId: MAZDA_PROVIDER },
         requires: ['P7'],
+        rewritten: CODED_MESSAGE,
         tmis: { quote: httpError(400, 'contract is not inforce') },
-        expect: quoteFailure(retryTomorrow),
+        expect: quoteFailure({
+            ...retryTomorrow,
+            message: '400: contract is not inforce',
+        }),
     },
     {
         id: 'TC-4.15',
@@ -513,6 +659,7 @@ export const rows: readonly CancellationCase[] = [
         legacy: 'XR-5199-AC04-quote-errors-and-no-values-is-a-quote-error',
         request: { providerId: MAZDA_PROVIDER },
         requires: ['P7'],
+        rewritten: CODED_MESSAGE,
         tmis: {
             quote: quote(
                 {
@@ -528,7 +675,7 @@ export const rows: readonly CancellationCase[] = [
         expect: quoteFailure({
             outcome: 'error',
             reasonCode: 'PROVIDER_QUOTE_ERROR',
-            message: 'Resource access exception has occured.',
+            message: 'VPP0018: Resource access exception has occured.',
         }),
     },
     {
@@ -537,13 +684,14 @@ export const rows: readonly CancellationCase[] = [
         purpose: 'regression',
         ac: 'AC04',
         legacy: 'XR-5199-AC04-quote-t001-error-18-other-text-is-a-quote-error',
+        rewritten: CODED_MESSAGE,
         tmis: {
             quote: quoteFailed('18', 'Resource access exception has occured.'),
         },
         expect: quoteFailure({
             outcome: 'error',
             reasonCode: 'PROVIDER_QUOTE_ERROR',
-            message: 'Resource access exception has occured.',
+            message: '18: Resource access exception has occured.',
         }),
     },
     {
@@ -556,6 +704,151 @@ export const rows: readonly CancellationCase[] = [
         expect: quoteFailure({
             outcome: 'retry_later',
             reasonCode: 'PROVIDER_TEMPORARY_ERROR',
+            message: '502: The upstream server returned an invalid response',
+        }),
+    },
+    {
+        id: 'TC-4.18',
+        title: 'HTTP 400 with a TMIS reason is a quote error',
+        purpose: 'regression',
+        ac: 'AC04',
+        legacy: [],
+        knownGap: 'quote-http-400-reason',
+        tmis: {
+            quote: raw(
+                JSON.stringify({
+                    errors: [
+                        { message: 'Cancel date is before purchase date' },
+                    ],
+                }),
+                400
+            ),
+        },
+        expect: quoteFailure({
+            outcome: 'error',
+            reasonCode: 'PROVIDER_QUOTE_ERROR',
+            message: 'Cancel date is before purchase date',
+        }),
+    },
+    {
+        id: 'TC-4.19',
+        title: 'T001 error 400 not inforce is a quote error',
+        purpose: 'regression',
+        ac: 'AC04',
+        legacy: [],
+        tmis: { quote: quoteFailed('400', 'contract is not inforce') },
+        expect: quoteFailure({
+            outcome: 'error',
+            reasonCode: 'PROVIDER_QUOTE_ERROR',
+            message: '400: contract is not inforce',
+        }),
+    },
+    {
+        id: 'TC-4.20',
+        title: 'T001 HTTP 400 error 18 Host Response is retry tomorrow',
+        purpose: 'regression',
+        ac: 'AC04',
+        legacy: [],
+        tmis: {
+            quote: reply(
+                { errors: errorList('18', 'VPP0018: Host Response') },
+                400
+            ),
+        },
+        expect: quoteFailure({
+            ...retryTomorrow,
+            message: '18: VPP0018: Host Response',
+        }),
+    },
+    {
+        id: 'TC-4.21',
+        title: 'T002 HTTP 503 is a temporary error',
+        purpose: 'regression',
+        ac: 'AC04',
+        legacy: [],
+        request: { providerId: MAZDA_PROVIDER },
+        requires: ['P7'],
+        tmis: { quote: httpError(503, 'Synthetic service unavailable') },
+        expect: quoteFailure({
+            outcome: 'retry_later',
+            reasonCode: 'PROVIDER_TEMPORARY_ERROR',
+            message: '503: Synthetic service unavailable',
+        }),
+    },
+    {
+        id: 'TC-4.22',
+        title: 'No answer within the quote timeout is provider timeout',
+        purpose: 'regression',
+        ac: 'AC04',
+        legacy: [],
+        requires: ['P9'],
+        // Contracts Routing gives up at 12 s.
+        tmis: { quote: slow(14_000, quote()) },
+        expect: quoteFailure({
+            outcome: 'retry_later',
+            reasonCode: 'PROVIDER_TIMEOUT',
+        }),
+    },
+    {
+        id: 'TC-4.23',
+        title: 'HTTP 400 with a coded TMIS error is a quote error',
+        purpose: 'regression',
+        ac: 'AC04',
+        legacy: [],
+        knownGap: 'quote-http-400-reason',
+        tmis: {
+            quote: reply(
+                { errors: errorList('VPP0030', 'Synthetic odometer') },
+                400
+            ),
+        },
+        expect: quoteFailure({
+            outcome: 'error',
+            reasonCode: 'PROVIDER_QUOTE_ERROR',
+            message: 'VPP0030: Synthetic odometer',
+        }),
+    },
+    {
+        id: 'TC-4.24',
+        title: 'HTTP 400 with success false and a coded error is a quote error',
+        purpose: 'regression',
+        ac: 'AC04',
+        legacy: [],
+        knownGap: 'quote-http-400-reason',
+        tmis: {
+            quote: reply(
+                {
+                    success: false,
+                    errors: errorList('VPP0030', 'Synthetic odometer'),
+                },
+                400
+            ),
+        },
+        expect: quoteFailure({
+            outcome: 'error',
+            reasonCode: 'PROVIDER_QUOTE_ERROR',
+            message: 'VPP0030: Synthetic odometer',
+        }),
+    },
+    {
+        id: 'TC-4.25',
+        title: 'T002 HTTP 400 with a coded TMIS error is a quote error',
+        purpose: 'regression',
+        ac: 'AC04',
+        legacy: [],
+        request: { providerId: MAZDA_PROVIDER },
+        requires: ['P7'],
+        knownGap: 'quote-http-400-reason',
+        tmis: {
+            quote: reply(
+                { errors: errorList('VPP0030', 'Synthetic odometer') },
+                400
+            ),
+        },
+        expect: quoteFailure({
+            outcome: 'error',
+            reasonCode: 'PROVIDER_QUOTE_ERROR',
+            message: 'VPP0030: Synthetic odometer',
         }),
     },
     // AC05 a quote with values stays a quote when it also has an errors entry

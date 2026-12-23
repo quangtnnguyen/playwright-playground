@@ -32,7 +32,7 @@ Every case uses a fresh synthetic VIN and correlation ID and checks the response
 
 ## 6. Required and nullable fields
 
-Validation failures below are 400 `General.Validation` naming the listed fields, with no provider call.
+Validation failures below are 400 `General.Validation` naming the listed fields, with no provider call. `errors` is a list of `{ errorCode: '400', errorDescription }` entries (OpenAPI v1.17); the field is the quoted path at the start of `errorDescription`. Every other 4xx has `errors: null`.
 
 ### TC-6.1 — Missing required fields are all listed
 

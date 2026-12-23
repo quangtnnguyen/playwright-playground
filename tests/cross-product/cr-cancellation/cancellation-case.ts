@@ -8,6 +8,8 @@ import {
     assertCancellationError,
     assertCancellationResponseContract,
     assertOutcomeConsistency,
+    cancellationHeaders,
+    cancellationUrl,
     getLocalLogs,
     postCancellation,
     type CancellationRequest,
@@ -33,6 +35,7 @@ import type {
     Operation,
     RequestChanges,
 } from './case-table'
+import { knownGaps, type KnownGapId } from './known-gaps'
 
 /** In `request` or `headers`: remove the key. */
 export const DROP = '__drop__' as const
@@ -170,6 +173,10 @@ export function partialProblems(
     return out
 }
 
+function messageOf(error: unknown): string {
+    return error instanceof Error ? error.message : String(error)
+}
+
 function assertPartial(title: string, actual: unknown, expected: unknown) {
     expect(partialProblems(actual, expected), title).toEqual([])
 }
@@ -188,6 +195,7 @@ function counts(calls: RecordedCall[]) {
 
 function divertedOperation(hook: LocalHook): Operation | undefined {
     if (hook === 'uap-reject-cancel') return 'cancel'
+    if (hook === 'uap-error-search') return 'search'
     if (hook.startsWith('token-fault-'))
         return hook.slice('token-fault-'.length) as Operation
     return undefined
@@ -282,6 +290,17 @@ function callsMatch(calls: RecordedCall[], expected: ExpectedOutcome): boolean {
     )
 }
 
+/** The response is exactly the known gap's `actual` result; the caller marks the failure as expected. */
+export class KnownGapReproduced extends Error {
+    constructor(
+        readonly gap: KnownGapId,
+        message: string
+    ) {
+        super(message)
+        this.name = 'KnownGapReproduced'
+    }
+}
+
 export async function runCancellationCase(
     fixtures: CancellationCaseFixtures,
     row: CancellationCase
@@ -328,7 +347,7 @@ export async function runCancellationCase(
     let stage: 'scenario' | 'context' | 'request' | 'assertions' = 'scenario'
     let evidenceCorrelation = sent || baseCorrelation
 
-    async function fail(error: unknown): Promise<never> {
+    async function fail(error: unknown, gap?: KnownGapId): Promise<never> {
         const calls = scenario
             ? await fixtures.tmisSimulator.calls(scenario.vin).catch(() => [])
             : []
@@ -362,8 +381,8 @@ export async function runCancellationCase(
         } catch {
             // Preserve the failure header even if attaching evidence fails.
         }
-        const message = error instanceof Error ? error.message : String(error)
-        throw new Error(`${header}\n${String(redactEvidence(message))}`)
+        const reported = `${header}\n${String(redactEvidence(messageOf(error)))}`
+        throw gap ? new KnownGapReproduced(gap, reported) : new Error(reported)
     }
 
     try {
@@ -390,14 +409,21 @@ export async function runCancellationCase(
         })
         stage = 'request'
         const started = Date.now()
-        response = await postCancellation(
-            context,
-            applyChanges(cancellationRequest(scenario.vin), row.request),
-            sent,
-            extraHeaders
+        const payload = applyChanges(
+            cancellationRequest(scenario.vin),
+            row.request
         )
+        response = await postCancellation(context, payload, sent, extraHeaders)
         elapsed = Date.now() - started
         responseEvidence = await parse(response)
+        await attachExchange('cr-exchange.json', {
+            label: `${row.id} — ${row.title}`,
+            payload,
+            headers: cancellationHeaders(sent, extraHeaders),
+            response,
+            body: responseEvidence,
+            elapsed,
+        })
     } catch (error) {
         await fail(error)
     }
@@ -412,8 +438,7 @@ export async function runCancellationCase(
     }
 
     stage = 'assertions'
-    const expected = row.expect
-    try {
+    async function assertCase(expected: ExpectedOutcome): Promise<void> {
         assertResponse(response!, responseEvidence, expected, vin)
         const echoed = response!.headers()['x-correlation-id']
         const body = responseEvidence as Record<string, unknown>
@@ -551,9 +576,79 @@ export async function runCancellationCase(
                 }
             )
         }
-    } catch (error) {
-        await fail(error)
     }
+
+    const mismatch = await assertCase(row.expect).then(
+        () => undefined,
+        (error: unknown) => ({ error })
+    )
+    if (!row.knownGap) {
+        if (mismatch) await fail(mismatch.error)
+        return
+    }
+    const gap = row.knownGap
+    if (!mismatch)
+        await fail(
+            new Error(`known gap ${gap} no longer reproduces: remove knownGap`)
+        )
+    const other = await assertCase({
+        ...row.expect,
+        ...knownGaps[gap].actual,
+    }).then(
+        () => undefined,
+        (error: unknown) => ({ error })
+    )
+    if (other)
+        await fail(
+            new Error(
+                `the case fails for a reason other than known gap ${gap}: ${messageOf(other.error)}`
+            )
+        )
+    await fail(mismatch!.error, gap)
+}
+
+/**
+ * One Contracts Routing request and its answer, as sent and received: the evidence a passing case
+ * keeps. Authorization comes from the context and is never recorded.
+ */
+async function attachExchange(
+    name: string,
+    exchange: {
+        label: string
+        payload: unknown
+        headers: Record<string, string>
+        response: APIResponse
+        body: unknown
+        elapsed: number
+    }
+): Promise<void> {
+    const received = exchange.response.headers()
+    await test.info().attach(name, {
+        body: JSON.stringify(
+            redactEvidence({
+                label: exchange.label,
+                request: {
+                    method: 'POST',
+                    url: cancellationUrl(),
+                    headers: exchange.headers,
+                    body: exchange.payload,
+                },
+                response: {
+                    status: exchange.response.status(),
+                    headers: Object.fromEntries(
+                        ['content-type', 'x-correlation-id']
+                            .filter((key) => received[key] !== undefined)
+                            .map((key) => [key, received[key]])
+                    ),
+                    body: exchange.body,
+                },
+                elapsedMs: exchange.elapsed,
+            }),
+            null,
+            2
+        ),
+        contentType: 'application/json',
+    })
 }
 
 async function assertLogs(
@@ -731,14 +826,28 @@ async function runVariant(
 ): Promise<void> {
     try {
         const before = await fixtures.tmisSimulator.calls(vin)
+        const payload = applyChanges(cancellationRequest(vin), variant.request)
+        const started = Date.now()
         const response = await postCancellation(
             context,
-            applyChanges(cancellationRequest(vin), variant.request),
+            payload,
             correlation,
             headers
         )
+        const elapsed = Date.now() - started
         const body = await parse(response)
         onResponse(body)
+        await attachExchange(
+            `cr-exchange-${correlation.split('-').at(-1)}.json`,
+            {
+                label: `variant ${variant.label}`,
+                payload,
+                headers: cancellationHeaders(correlation, headers),
+                response,
+                body,
+                elapsed,
+            }
+        )
         const expected = variant.expect
         assertResponse(
             response,
@@ -764,11 +873,6 @@ async function runVariant(
                 (body as { calculatedPayee?: unknown }).calculatedPayee,
                 'calculatedPayee'
             ).toEqual(expected.payee)
-        if (expected.errors)
-            expect(
-                Object.keys((body as { errors?: object }).errors ?? {}),
-                'error fields'
-            ).toEqual(expect.arrayContaining([...expected.errors]))
         const after = await waitForCalls(
             fixtures.tmisSimulator,
             vin,

@@ -65,6 +65,12 @@ const rejected = {
     cancelCallStatus: 'sent_failed',
     calls: { cancel: 1 },
 } as const
+const cancelled = {
+    outcome: 'cancelled',
+    reasonCode: 'CANCEL_CASE_CREATED',
+    cancelCallStatus: 'sent_succeeded',
+    calls: { cancel: 1 },
+} as const
 const missingPayee = {
     outcome: 'error',
     reasonCode: 'MISSING_PAYEE_DATA',
@@ -386,6 +392,50 @@ export const rows: readonly CancellationCase[] = [
         tmis: {},
         expect: { cancelBody: { contactDetails: { contactName: 'TMCC-FIS' } } },
     },
+    {
+        id: 'TC-6.6',
+        title: 'Label Lease Early Termination is translated',
+        purpose: 'regression',
+        ac: 'AC06',
+        legacy: [],
+        request: {
+            cancelReason: 'Repossession',
+            cancelReasonLabel: 'Lease Early Termination',
+        },
+        tmis: {},
+        expect: {
+            calls: { cancel: 1 },
+            cancelBody: {
+                cancelReason: 'Lease Early Termination/Voluntary Surrender',
+            },
+        },
+    },
+    {
+        id: 'TC-6.7',
+        title: 'Label Skip is translated',
+        purpose: 'regression',
+        ac: 'AC06',
+        legacy: [],
+        request: { cancelReason: 'Repossession', cancelReasonLabel: 'Skip' },
+        tmis: {},
+        expect: {
+            calls: { cancel: 1 },
+            cancelBody: { cancelReason: 'Skip Charge Off' },
+        },
+    },
+    {
+        id: 'TC-6.8',
+        title: 'Label Fraud is translated',
+        purpose: 'regression',
+        ac: 'AC06',
+        legacy: [],
+        request: { cancelReason: 'Repossession', cancelReasonLabel: 'Fraud' },
+        tmis: {},
+        expect: {
+            calls: { cancel: 1 },
+            cancelBody: { cancelReason: 'Other' },
+        },
+    },
     // AC07 never retried
     {
         id: 'TC-7.1',
@@ -535,6 +585,77 @@ export const rows: readonly CancellationCase[] = [
             cancelCallStatus: 'not_sent',
             calls: { cancel: 0 },
         },
+    },
+    {
+        id: 'TC-8.15',
+        title: 'HTTP 500 with a TMIS error is unknown with its text',
+        purpose: 'regression',
+        ac: 'AC08',
+        legacy: [],
+        tmis: { cancel: reply({ errors: errorList('E1', 'Invalid') }, 500) },
+        expect: {
+            ...unknown,
+            message: 'E1: Invalid',
+            quote: { refundDue: '250.00' },
+        },
+    },
+    {
+        id: 'TC-8.16',
+        title: 'SGI success alone is cancelled',
+        purpose: 'regression',
+        ac: 'AC08',
+        legacy: [],
+        tmis: {
+            cancel: reply({
+                success: true,
+                errors: [],
+                sgiResponse: {
+                    status: 'Success',
+                    refNumber: 'S1',
+                    errors: [],
+                    cancellationStatus: 'Pending',
+                },
+            }),
+        },
+        expect: {
+            ...cancelled,
+            refNumber: 'S1',
+            messageIncludes: ['(Sgi) Cancellation Status=Pending'],
+        },
+    },
+    {
+        id: 'TC-8.17',
+        title: 'Core Failed with SGI Success is unknown',
+        purpose: 'regression',
+        ac: 'AC08',
+        legacy: [],
+        tmis: {
+            cancel: reply({
+                success: true,
+                errors: [],
+                coreProductsResponse: {
+                    status: 'Failed',
+                    refNumber: '',
+                    errors: errorList('VPP0040', 'Synthetic rejection'),
+                },
+                sgiResponse: {
+                    status: 'Success',
+                    refNumber: 'S1',
+                    errors: [],
+                    cancellationStatus: 'Pending',
+                },
+            }),
+        },
+        expect: unknown,
+    },
+    {
+        id: 'TC-8.18',
+        title: 'success true alone is cancelled without a reference',
+        purpose: 'regression',
+        ac: 'AC08',
+        legacy: [],
+        tmis: { cancel: reply({ success: true }) },
+        expect: { ...cancelled, refNumber: '' },
     },
     // AC09 a rejected cancel keeps the quote
     {

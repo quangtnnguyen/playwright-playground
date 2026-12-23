@@ -46,12 +46,18 @@ export interface CancellationResponse {
     refNumber: string | null
 }
 
+/** One failure of a `General.Validation` body, in the shape of UAP's own entries (OpenAPI v1.17). */
+export interface CancellationErrorEntry {
+    errorCode: string
+    errorDescription: string
+}
+
 export interface CancellationError {
     type: string
     title: string
     status: number
     detail: string | null
-    errors: Record<string, string[]> | null
+    errors: CancellationErrorEntry[] | null
 }
 
 /** Contracts Routing's problem titles (OpenAPI v1.14: no `Provider.Unsupported`). */

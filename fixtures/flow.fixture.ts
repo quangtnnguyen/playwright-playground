@@ -66,6 +66,7 @@ type LocalHookPrefix =
     | 'token-fault-quote'
     | 'token-fault-cancel'
     | 'uap-reject-cancel'
+    | 'uap-error-search'
     | 'voided-search'
 
 type FlowFixtures = {

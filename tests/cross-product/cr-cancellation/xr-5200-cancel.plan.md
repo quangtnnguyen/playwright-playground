@@ -99,6 +99,18 @@ A customer or lender payee with missing data is quoted and never cancelled: `err
 
 **Request changes:** reason Payoff. **Expected:** `contactDetails.contactName` is `TMCC-FIS`.
 
+### TC-6.6 — Label Lease Early Termination is translated
+
+**Request changes:** reason Repossession, label `Lease Early Termination`. **Expected:** one cancel call; the reason reaches TMIS as `Lease Early Termination/Voluntary Surrender`.
+
+### TC-6.7 — Label Skip is translated
+
+**Request changes:** reason Repossession, label `Skip`. **Expected:** one cancel call; the reason reaches TMIS as `Skip Charge Off`.
+
+### TC-6.8 — Label Fraud is translated
+
+**Request changes:** reason Repossession, label `Fraud`. **Expected:** one cancel call; the reason reaches TMIS as `Other`.
+
 ## 7. No retry
 
 ### TC-7.1 — Cancel is never retried
@@ -164,6 +176,22 @@ Bespoke, `@timing` (about 9 s). **Provider replies:** cancel `slow(9000, cancelA
 ### TC-8.14 — Token failure is retry later
 
 **Hook:** correlation ID prefix `token-fault-cancel-` sends the cancel call to TMISFAULT, whose token request is refused (needs P8). **Expected:** `retry_later`, `PROVIDER_TOKEN_FAILURE`, `not_sent`, no cancel call at the simulator.
+
+### TC-8.15 — HTTP 500 with a TMIS error is unknown with its text
+
+**Provider replies:** cancel HTTP 500 with error E1 `Invalid`. **Expected:** unknown, message `E1: Invalid`, quote refund `250.00`.
+
+### TC-8.16 — SGI success alone is cancelled
+
+**Provider replies:** cancel 200 with only `sgiResponse`: Success, reference S1, cancellation status Pending. **Expected:** `cancelled`, `CANCEL_CASE_CREATED`, `sent_succeeded`, reference S1; the message includes `(Sgi) Cancellation Status=Pending`.
+
+### TC-8.17 — Core Failed with SGI Success is unknown
+
+**Provider replies:** cancel 200 with core Failed (VPP0040) and SGI Success (S1). **Expected:** unknown, as TC-8.6. The error code `MIXED_PRODUCT_RESULT` is still a proposed name, so it is not asserted.
+
+### TC-8.18 — success true alone is cancelled without a reference
+
+**Provider replies:** cancel 200 `{ success: true }`. **Expected:** `cancelled`, `CANCEL_CASE_CREATED`, `sent_succeeded`, empty reference.
 
 ## 9. A rejected cancel keeps the quote
 

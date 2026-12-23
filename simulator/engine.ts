@@ -196,6 +196,29 @@ export class SimulatorEngine<
         )
     }
 
+    /**
+     * Sets how the fault listener answers this provider's token requests. Returns how many the
+     * previous switch answered. The gateway goes back to 401 by itself after a minute.
+     */
+    async setTokenFault(status: 401 | 503): Promise<number> {
+        const response = await this.fetch('/__pwt/token-fault', {
+            method: 'POST',
+            body: JSON.stringify({ provider: this.profile.route.id, status }),
+        })
+        if (response.status === 404)
+            throw new SimulatorPrerequisiteError(
+                'blocked by provider-simulator: gateway cannot switch token faults (npm run sim:down, then npm run sim:up)'
+            )
+        if (!response.ok)
+            throw new Error(
+                `Simulator set token fault failed (${response.status})`
+            )
+        const body = (await json(response, 'set token fault')) as {
+            served?: unknown
+        } | null
+        return Number(body?.served ?? 0)
+    }
+
     /** The gateway's reported capabilities, or undefined when unreadable. */
     async capabilities(): Promise<GatewayCapabilities | undefined> {
         try {

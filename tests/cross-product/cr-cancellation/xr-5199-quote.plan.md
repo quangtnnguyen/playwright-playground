@@ -5,8 +5,9 @@ Migrated from the legacy Postman folder XR-5199 (`legacy-requests.txt`). Cases a
 ## Preconditions
 
 - P1–P6 (see `cr-cancellation.plan.md`).
-- **T002 cases** (TC-4.3, TC-4.5, TC-4.7, TC-4.14, TC-4.15) send the Mazda provider `14439473524072747789`, whose tenant (T002) comes from the provider configuration. They need P7 (the Mazda provider and its link to lender `28894464156139754` in Contracts Routing); without it they are reported as blocked.
+- **T002 cases** (TC-4.3, TC-4.5, TC-4.7, TC-4.14, TC-4.15, TC-4.21) send the Mazda provider `14439473524072747789`, whose tenant (T002) comes from the provider configuration. They need P7 (the Mazda provider and its link to lender `28894464156139754` in Contracts Routing); without it they are reported as blocked.
 - TC-4.13 uses a local stack hook and needs P8; without it it is reported as blocked.
+- TC-4.22 needs P9 (raised search and quote timeouts); without it it is reported as blocked.
 - Unless a case says otherwise, the provider replies are `happyPath()`: search finds `agreement()` (PWT00001, VSA, Active, expires 2029-01-15), the quote refunds 250.00 (fee 25.00, 25.0 percent, admin 50.00, dealer 100.00), and the cancel is accepted. The cancel date is 2026-10-01.
 - A **quote failure** below is quoted once and never cancelled (`not_sent`, one quote call, no cancel call).
 - Exact decimal amounts such as `0.50` are sent with `exact()` so their JSON text is kept.
@@ -65,6 +66,18 @@ Every case uses a fresh synthetic VIN and correlation ID and checks the response
 
 **Provider replies:** quote `refund(exact('1.99'))`. **Expected:** `cancelled`, refund `1.99`, one quote and one cancel.
 
+### TC-1.13 — Status in capitals is not active
+
+**Provider replies:** search agreement `ACTIVE`. **Expected:** `STATUS_NOT_ACTIVE`, message and contract status `ACTIVE`, one quote, no cancel: only the exact text `Active` is cancelled.
+
+### TC-1.14 — Already cancelled falls back to the customer refund amount
+
+**Provider replies:** search agreement Cancelled, details without `customerQuotedRefundAmount` and with `customerRefundAmount` 700. **Expected:** `ALREADY_CANCELLED`, refund `700.00`, no quote or cancel call.
+
+### TC-1.15 — Voided status is not active
+
+**Provider replies:** search agreement Voided. **Expected:** `STATUS_NOT_ACTIVE`, contract status and mapped status Voided, one quote, no cancel.
+
 ## 2. Configured minimum
 
 No cases: the minimum comes from configuration (out of scope, see `traceability.md`).
@@ -87,33 +100,55 @@ No cases: the minimum comes from configuration (out of scope, see `traceability.
 
 **Expected:** refund `250.00`, fee `25.00`, percent `25.0`, provider obligation `50.00`, dealer obligation `100.00`.
 
+### TC-3.5 — Missing refund percentage is null and still cancels
+
+**Provider replies:** quote without `refundPercentage`. **Expected:** `cancelled`, refund `250.00`, percent null, one quote and one cancel.
+
+### TC-3.6 — Null refund percentage is null and still cancels
+
+**Provider replies:** quote with `refundPercentage: null`. **Expected:** as TC-3.5.
+
+### TC-3.7 — Refund percentage above 100 stops before the cancel
+
+**Provider replies:** quote with `refundPercentage: 150`. **Expected:** `error`, `not_sent`, one quote and no cancel. The reason code and message are not agreed yet, so they are not checked.
+
+_Known gap_ `invalid-refund-percentage`: the service checks only the status and the refund, so it cancels. The rule is the user's decision and follows legacy ER (TC-026); XR-5199 does not state it yet.
+
+### TC-3.8 — Negative refund percentage stops before the cancel
+
+**Provider replies:** quote with `refundPercentage: -5`. **Expected:** as TC-3.7.
+
+_Known gap_ `invalid-refund-percentage`, as TC-3.7.
+
 ## 4. Quote failures by tenant
 
-Retry tomorrow below is `retry_later`, `PROVIDER_QUOTE_RETRY_24_HOURS`, message `Cannot quote at this time, please try again tomorrow.`
+Retry tomorrow below is `retry_later`, `PROVIDER_QUOTE_RETRY_24_HOURS`. Its message is TMIS's `<code>: <text>`, or `Cannot quote at this time, please try again tomorrow.` when TMIS gave no error text.
+
+_Rewritten_ (TC-4.2 to TC-4.6, TC-4.10, TC-4.14 to TC-4.16): since XR-5512 the message has TMIS's error code before its text; legacy expected the text alone, or the try-again-tomorrow text.
 
 ### TC-4.1 — T001 HTTP 500 is retry tomorrow
 
-**Provider replies:** quote `httpError(500)`. **Expected:** quote failure, retry tomorrow.
+**Provider replies:** quote `httpError(500)`. **Expected:** quote failure, retry tomorrow, the try-again-tomorrow message.
 
 ### TC-4.2 — T001 error 18 Host Response is retry tomorrow
 
-**Provider replies:** quote `quoteFailed('18', 'VPP0018: Host Response')`. **Expected:** quote failure, retry tomorrow.
+**Provider replies:** quote `quoteFailed('18', 'VPP0018: Host Response')`. **Expected:** quote failure, retry tomorrow, message `18: VPP0018: Host Response`.
 
 ### TC-4.3 — T002 error 400 not inforce is retry tomorrow
 
-T002 (P7). **Provider replies:** quote `quoteFailed('400', 'contract is not inforce')`. **Expected:** quote failure, retry tomorrow.
+T002 (P7). **Provider replies:** quote `quoteFailed('400', 'contract is not inforce')`. **Expected:** quote failure, retry tomorrow, message `400: contract is not inforce`.
 
 ### TC-4.4 — T001 error 400 is a quote error
 
-**Provider replies:** quote `quoteFailed('400', 'Synthetic quote error')`. **Expected:** quote failure, `error`, `PROVIDER_QUOTE_ERROR`, message `Synthetic quote error`.
+**Provider replies:** quote `quoteFailed('400', 'Synthetic quote error')`. **Expected:** quote failure, `error`, `PROVIDER_QUOTE_ERROR`, message `400: Synthetic quote error`.
 
 ### TC-4.5 — T002 error 18 is a quote error
 
-T002 (P7). **Provider replies:** quote `quoteFailed('18', 'VPP0018: Host Response')`. **Expected:** quote failure, `PROVIDER_QUOTE_ERROR`, message `VPP0018: Host Response`.
+T002 (P7). **Provider replies:** quote `quoteFailed('18', 'VPP0018: Host Response')`. **Expected:** quote failure, `PROVIDER_QUOTE_ERROR`, message `18: VPP0018: Host Response`.
 
 ### TC-4.6 — success false is a quote error
 
-**Provider replies:** quote `quoteFailed('VPP0030', 'Odometer reading is less than the sale odometer')`. **Expected:** quote failure, `PROVIDER_QUOTE_ERROR`, that message.
+**Provider replies:** quote `quoteFailed('VPP0030', 'Odometer reading is less than the sale odometer')`. **Expected:** quote failure, `PROVIDER_QUOTE_ERROR`, message `VPP0030: Odometer reading is less than the sale odometer`.
 
 ### TC-4.7 — T002 HTTP 500 is a temporary error
 
@@ -129,7 +164,7 @@ T002 (P7). **Provider replies:** quote `httpError(500)`. **Expected:** quote fai
 
 ### TC-4.10 — HTTP 429 is rate limited
 
-**Provider replies:** quote `httpError(429, 'Synthetic rate limit')`. **Expected:** quote failure, `retry_later`, `PROVIDER_RATE_LIMITED`, message `Synthetic rate limit`.
+**Provider replies:** quote `httpError(429, 'Synthetic rate limit')`. **Expected:** quote failure, `retry_later`, `PROVIDER_RATE_LIMITED`, message `429: Synthetic rate limit`.
 
 ### TC-4.11 — HTTP 401 is an authentication failure without a resend
 
@@ -145,19 +180,59 @@ T002 (P7). **Provider replies:** quote `httpError(500)`. **Expected:** quote fai
 
 ### TC-4.14 — T002 HTTP 400 not inforce is retry tomorrow
 
-T002 (P7). **Provider replies:** quote `httpError(400, 'contract is not inforce')`. **Expected:** quote failure, retry tomorrow.
+T002 (P7). **Provider replies:** quote `httpError(400, 'contract is not inforce')`. **Expected:** quote failure, retry tomorrow, message `400: contract is not inforce`.
 
 ### TC-4.15 — Errors and no values is a quote error
 
-T002 (P7). **Provider replies:** quote `success: true` without refund, fee, or obligations, and an errors entry VPP0018 `Resource access exception has occured.` **Expected:** quote failure, `PROVIDER_QUOTE_ERROR`, that message.
+T002 (P7). **Provider replies:** quote `success: true` without refund, fee, or obligations, and an errors entry VPP0018 `Resource access exception has occured.` **Expected:** quote failure, `PROVIDER_QUOTE_ERROR`, message `VPP0018: Resource access exception has occured.`
 
 ### TC-4.16 — T001 error 18 with other text is a quote error
 
-**Provider replies:** quote `quoteFailed('18', 'Resource access exception has occured.')`. **Expected:** quote failure, `PROVIDER_QUOTE_ERROR`, that message.
+**Provider replies:** quote `quoteFailed('18', 'Resource access exception has occured.')`. **Expected:** quote failure, `PROVIDER_QUOTE_ERROR`, message `18: Resource access exception has occured.`
 
 ### TC-4.17 — Dropped connection is a temporary error
 
-**Provider replies:** quote `dropped()`. **Expected:** quote failure, `retry_later`, `PROVIDER_TEMPORARY_ERROR`. UAP answers with its own 502 but does not mark a failed provider call as a UAP error.
+**Provider replies:** quote `dropped()`. **Expected:** quote failure, `retry_later`, `PROVIDER_TEMPORARY_ERROR`, message `502: The upstream server returned an invalid response`. UAP answers with its own 502 but does not mark a failed provider call as a UAP error, so its text gets the code like a TMIS error.
+
+### TC-4.18 — HTTP 400 with a TMIS reason is a quote error
+
+**Provider replies:** quote HTTP 400 with one error, `Cancel date is before purchase date`, and no code. **Expected:** quote failure, `error`, `PROVIDER_QUOTE_ERROR`, message `Cancel date is before purchase date`.
+
+_Known gap_ `quote-http-400-reason`: the service returns `PROVIDER_CLIENT_ERROR` with `Token Authentication Failure (HTTP 400)`. AC 4 asks for the quote error because its first matching row wins, and "other HTTP 4xx" only catches what no earlier row matched. Legacy ER showed TMIS's reason (V2-005).
+
+### TC-4.19 — T001 error 400 not inforce is a quote error
+
+**Provider replies:** quote `quoteFailed('400', 'contract is not inforce')`. **Expected:** quote failure, `error`, `PROVIDER_QUOTE_ERROR`, message `400: contract is not inforce`. Only T002 retries tomorrow for this text (TC-4.3).
+
+### TC-4.20 — T001 HTTP 400 error 18 Host Response is retry tomorrow
+
+**Provider replies:** quote HTTP 400 with error 18 `VPP0018: Host Response`. **Expected:** quote failure, retry tomorrow, message `18: VPP0018: Host Response`.
+
+### TC-4.21 — T002 HTTP 503 is a temporary error
+
+T002 (P7). **Provider replies:** quote `httpError(503, 'Synthetic service unavailable')`. **Expected:** quote failure, `retry_later`, `PROVIDER_TEMPORARY_ERROR`, message `503: Synthetic service unavailable`.
+
+### TC-4.22 — No answer within the quote timeout is provider timeout
+
+`@timing` (about 12 s, needs P9). **Provider replies:** quote `slow(14_000, quote())`, beyond Contracts Routing's 12 s quote timeout. **Expected:** quote failure, `retry_later`, `PROVIDER_TIMEOUT`.
+
+### TC-4.23 — HTTP 400 with a coded TMIS error is a quote error
+
+**Provider replies:** quote HTTP 400 with the error `VPP0030 Synthetic odometer` and no `success` key. **Expected:** quote failure, `error`, `PROVIDER_QUOTE_ERROR`, message `VPP0030: Synthetic odometer`.
+
+_Known gap_ `quote-http-400-reason`, as TC-4.18.
+
+### TC-4.24 — HTTP 400 with success false and a coded error is a quote error
+
+**Provider replies:** as TC-4.23, with `success: false`. **Expected:** as TC-4.23.
+
+_Known gap_ `quote-http-400-reason`, as TC-4.18.
+
+### TC-4.25 — T002 HTTP 400 with a coded TMIS error is a quote error
+
+Mazda provider, T002 (P7). **Provider replies:** as TC-4.23. **Expected:** as TC-4.23.
+
+_Known gap_ `quote-http-400-reason`, as TC-4.18.
 
 ## 5. A quote with values and an error
 

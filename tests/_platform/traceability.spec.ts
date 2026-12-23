@@ -186,17 +186,18 @@ test('known gap, auth, and hook rows carry their traceability status', () => {
                 expect(Object.keys(knownGaps), `${suite} ${row.id}`).toContain(
                     row.knownGap
                 )
+            }
+            // A ticket-sourced row (`legacy: []`) has no traceability entry to mark.
+            if (row.knownGap && [row.legacy].flat().length)
                 expect(entry, `${suite} ${row.id}`).toMatchObject({
                     status: 'known gap',
                     note: row.knownGap,
                 })
-            }
-            // A ticket-sourced row (`legacy: []`) has no traceability entry to mark.
             if (row.auth && [row.legacy].flat().length)
                 expect(entry?.status, `${suite} ${row.id}`).toBe(
                     'skipped (bypass)'
                 )
-            if (row.hook && !row.knownGap)
+            if (row.hook && !row.knownGap && [row.legacy].flat().length)
                 expect(entry?.note, `${suite} ${row.id}`).toContain(
                     'requires P8'
                 )
