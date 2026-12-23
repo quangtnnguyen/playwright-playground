@@ -315,6 +315,61 @@ export const rows: readonly CancellationCase[] = [
     },
     // AC03 status groups: the first agreement in the reply is the one that must lose
     {
+        id: 'TC-1.19',
+        title: 'Retail cost 75 below matches',
+        purpose: 'regression',
+        ac: 'AC01',
+        legacy: [],
+        tmis: { search: { firstPass: found(agreement({ retailPrice: 925 })) } },
+        expect: quoted,
+    },
+    {
+        id: 'TC-1.20',
+        title: 'Retail cost 75.01 below does not match',
+        purpose: 'regression',
+        ac: 'AC01',
+        legacy: [],
+        tmis: {
+            search: {
+                firstPass: found(agreement({ retailPrice: 924.99 })),
+                secondPass: 'same',
+            },
+        },
+        expect: noQuote(noneMatched),
+    },
+    {
+        id: 'TC-1.21',
+        title: 'Sale date 14 days earlier matches',
+        purpose: 'regression',
+        ac: 'AC01',
+        legacy: [],
+        tmis: {
+            search: {
+                firstPass: found(agreement({ effectiveDate: '2024-01-01' })),
+            },
+        },
+        expect: quoted,
+    },
+    {
+        id: 'TC-1.22',
+        title: 'Sale date 15 days earlier does not match',
+        purpose: 'regression',
+        ac: 'AC01',
+        legacy: [],
+        tmis: {
+            search: {
+                firstPass: found(
+                    agreement({
+                        effectiveDate: '2023-12-31',
+                        purchaseDate: '2023-12-31',
+                    })
+                ),
+                secondPass: 'same',
+            },
+        },
+        expect: noQuote(noneMatched),
+    },
+    {
         id: 'TC-3.1',
         title: 'Active wins over a rejected agreement',
         purpose: 'regression',
@@ -524,6 +579,45 @@ export const rows: readonly CancellationCase[] = [
         },
         expect: noQuote(multipleMatched),
     },
+    {
+        id: 'TC-4.6',
+        title: 'Blank agreement name does not match',
+        purpose: 'regression',
+        ac: 'AC04',
+        legacy: [],
+        tmis: {
+            search: {
+                firstPass: found(
+                    agreement({ number: 'PWT00002', customerName: '' }),
+                    agreement()
+                ),
+            },
+        },
+        expect: quoted,
+    },
+    {
+        id: 'TC-4.7',
+        title: 'Later status groups are not tried by name',
+        purpose: 'regression',
+        ac: 'AC04',
+        legacy: [],
+        tmis: {
+            search: {
+                firstPass: found(
+                    agreement({
+                        number: 'PWT00002',
+                        customerName: 'Other Person',
+                    }),
+                    agreement({
+                        number: 'PWT00003',
+                        customerName: 'Another Person',
+                    }),
+                    agreement({ status: 'Cancelled' })
+                ),
+            },
+        },
+        expect: noQuote(multipleMatched),
+    },
     // AC05 the chosen agreement is quoted
     {
         id: 'TC-5.1',
@@ -600,6 +694,20 @@ export const rows: readonly CancellationCase[] = [
         },
         expect: { ...quoted, passes: ['', 'Y'] },
     },
+    {
+        id: 'TC-6.5',
+        title: 'VPP0016 with success false runs a second pass',
+        purpose: 'regression',
+        ac: 'AC06',
+        legacy: [],
+        tmis: {
+            search: {
+                firstPass: searchFailed('VPP0016', 'Agreement not found.'),
+                secondPass: found(agreement()),
+            },
+        },
+        expect: { ...quoted, passes: ['', 'Y'] },
+    },
     // AC07 no second pass
     {
         id: 'TC-7.1',
@@ -639,6 +747,49 @@ export const rows: readonly CancellationCase[] = [
             outcome: 'error',
             reasonCode: 'PROVIDER_SEARCH_ERROR',
             passes: [''],
+        }),
+    },
+    {
+        id: 'TC-7.3',
+        title: 'A search error on pass two ends the search',
+        purpose: 'regression',
+        ac: 'AC07',
+        legacy: [],
+        tmis: {
+            search: {
+                firstPass: notFound(),
+                secondPass: searchFailed('VPP0001', 'Synthetic search error'),
+            },
+        },
+        expect: noQuote({
+            outcome: 'error',
+            reasonCode: 'PROVIDER_SEARCH_ERROR',
+            message: 'VPP0001: Synthetic search error',
+            passes: ['', 'Y'],
+        }),
+    },
+    {
+        id: 'TC-7.4',
+        title: 'Multiple matched on pass two ends the search',
+        purpose: 'regression',
+        ac: 'AC07',
+        legacy: [],
+        tmis: {
+            search: {
+                firstPass: noAgreements(),
+                secondPass: found(
+                    agreement({
+                        number: 'PWT00002',
+                        customerName: 'Other Person',
+                    }),
+                    agreement({ customerName: 'Another Person' })
+                ),
+            },
+        },
+        expect: noQuote({
+            outcome: 'search_failed',
+            reasonCode: 'MULTIPLE_MATCHED',
+            passes: ['', 'Y'],
         }),
     },
     // AC08 search failures
@@ -890,6 +1041,25 @@ export const rows: readonly CancellationCase[] = [
             outcome: 'retry_later',
             reasonCode: 'PROVIDER_TIMEOUT',
             calls: { search: 1 },
+        }),
+    },
+    {
+        id: 'TC-9.9',
+        title: 'HTTP 503 on pass two is a temporary error',
+        purpose: 'regression',
+        ac: 'AC09',
+        legacy: [],
+        tmis: {
+            search: {
+                firstPass: notFound(),
+                secondPass: httpError(503, 'Synthetic service unavailable'),
+            },
+        },
+        expect: noQuote({
+            outcome: 'retry_later',
+            reasonCode: 'PROVIDER_TEMPORARY_ERROR',
+            message: '503: Synthetic service unavailable',
+            passes: ['', 'Y'],
         }),
     },
     // AC10 errors

@@ -25,6 +25,14 @@ const UNKNOWN_PROVIDER = '20000000000000009'
 /** A lender ID that matches no Contracts Routing record (Dealer payee). */
 const UNKNOWN_LENDER = '20000000000000011'
 
+/** Accepted and cancelled: HTTP 200 alone is also the status of an error outcome. */
+const cancelled = {
+    outcome: 'cancelled',
+    reasonCode: 'CANCEL_CASE_CREATED',
+    cancelCallStatus: 'sent_succeeded',
+    calls: { search: 1, quote: 1, cancel: 1 },
+} as const
+
 export const rows: readonly CancellationCase[] = [
     // AC01 authentication: skipped on bypass surfaces
     {
@@ -142,6 +150,20 @@ export const rows: readonly CancellationCase[] = [
         tmis: {},
         expect: { outcome: 'cancelled' },
     },
+    {
+        id: 'TC-6.5',
+        title: 'Missing VIN, contract date, and odometer are all listed',
+        purpose: 'regression',
+        ac: 'AC06',
+        legacy: [],
+        request: { vin: DROP, contractDate: DROP, cancelOdometer: DROP },
+        tmis: 'not-reached',
+        expect: {
+            status: 400,
+            title: 'General.Validation',
+            errors: ['vin', 'contractDate', 'cancelOdometer'],
+        },
+    },
     // AC07 provider header
     {
         id: 'TC-7.1',
@@ -184,7 +206,7 @@ export const rows: readonly CancellationCase[] = [
         legacy: 'XR-5197-AC08-full-every-known-cancel-reason-is-accepted',
         request: { cancelReason: 'Repossession' },
         tmis: {},
-        expect: { status: 200 },
+        expect: cancelled,
         variants: [
             'Payoff',
             'Total Loss',
@@ -196,7 +218,7 @@ export const rows: readonly CancellationCase[] = [
         ].map((reason) => ({
             label: `cancelReason ${reason} is accepted`,
             request: { cancelReason: reason },
-            expect: { status: 200 },
+            expect: cancelled,
         })),
     },
     {
@@ -331,7 +353,7 @@ export const rows: readonly CancellationCase[] = [
         legacy: 'XR-5197-AC09-full-cancel-date-equal-to-contract-date-is-accepted',
         request: { lenderCancelDate: '2024-01-15' },
         tmis: {},
-        expect: { status: 200 },
+        expect: cancelled,
     },
     {
         id: 'TC-9.6',
@@ -341,7 +363,21 @@ export const rows: readonly CancellationCase[] = [
         legacy: 'XR-5197-AC09-full-future-cancel-date-is-accepted',
         request: { lenderCancelDate: '2027-06-01' },
         tmis: {},
-        expect: { status: 200 },
+        expect: cancelled,
+    },
+    {
+        id: 'TC-9.7',
+        title: 'Bad contract date format is rejected',
+        purpose: 'regression',
+        ac: 'AC09',
+        legacy: [],
+        request: { contractDate: '2024/01/15' },
+        tmis: 'not-reached',
+        expect: {
+            status: 400,
+            title: 'General.Validation',
+            errors: ['contractDate'],
+        },
     },
     // AC10 correlation id
     {
@@ -352,7 +388,7 @@ export const rows: readonly CancellationCase[] = [
         legacy: 'XR-5197-AC10-full-missing-correlation-id-is-generated',
         headers: { 'X-Correlation-ID': DROP },
         tmis: {},
-        expect: { status: 200, correlation: 'generated' },
+        expect: { ...cancelled, correlation: 'generated' },
     },
     {
         id: 'TC-10.2',
@@ -362,7 +398,7 @@ export const rows: readonly CancellationCase[] = [
         legacy: 'XR-5197-AC10-full-empty-correlation-id-is-generated',
         headers: { 'X-Correlation-ID': '' },
         tmis: {},
-        expect: { status: 200, correlation: 'generated' },
+        expect: { ...cancelled, correlation: 'generated' },
     },
     {
         id: 'TC-10.3',
@@ -375,7 +411,7 @@ export const rows: readonly CancellationCase[] = [
         },
         tmis: {},
         expect: {
-            status: 200,
+            ...cancelled,
             correlation: 'ER-00000000-0000-4000-8000-000000005197',
         },
     },

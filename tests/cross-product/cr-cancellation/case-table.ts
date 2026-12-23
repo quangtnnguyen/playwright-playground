@@ -43,7 +43,7 @@ type PartyChanges = {
 }
 
 /** Changes to `cancellationRequest(vin)`; `DROP` removes the key. */
-export type RequestChanges = {
+export type RequestChanges = { vin?: Drop } & {
     [K in Exclude<keyof CancellationRequest, 'vin'>]?:
         | (CancellationRequest[K] extends CancellationParty
               ? PartyChanges | (K extends 'dealer' ? null : never)
@@ -92,6 +92,8 @@ export interface ExpectedOutcome {
     searchBody?: PartialMatch
     quoteBody?: PartialMatch
     cancelBody?: PartialMatch
+    /** `quoteBody` and `cancelBody` list every field: an extra one fails the case. */
+    exactBodies?: true
     /** PartialMatch match on every recorded call; `authorization` compares presence only. */
     headers?: Record<string, string | boolean>
     /** Contracts Routing local log entries for the correlation ID. */
@@ -113,6 +115,8 @@ export interface ExpectedOutcome {
 export interface CaseVariant {
     label: string
     request: RequestChanges
+    /** As `rawBody` of a case. */
+    rawBody?: unknown
     /** Changes over the case's headers; `DROP` omits the header. */
     headers?: Pick<HeaderChanges, 'X-Api-Provider'>
     expect: {
@@ -142,6 +146,8 @@ export interface CancellationCase {
     /** Exact legacy request name(s), without `.request.yaml`. */
     legacy: string | readonly string[]
     request?: RequestChanges
+    /** Sent as it is in place of the request body, for a body that is not an object. */
+    rawBody?: unknown
     headers?: HeaderChanges
     hook?: LocalHook
     tmis: ScenarioSpec | 'not-reached'

@@ -27,6 +27,10 @@ Every case uses a fresh synthetic VIN and correlation ID and checks the response
 
 **Request changes:** reason Repossession. **Expected:** `cancelled`, payee Lender.
 
+### TC-1.4 — Second TMCC-FIS lender follows the same payee rule
+
+**Request changes:** lender Bass Pro `28894464156139755` (seeded by `cr-migrations` with its links), reason Repossession. **Expected:** `cancelled`, channel `TMCC-FIS`, payee Lender with Bass Pro's configured name and address. **Variant:** reason Payoff pays the Customer.
+
 ## 2. Payee details
 
 AC03 (which party is the payee) is asserted inside these cases.
@@ -81,7 +85,7 @@ A customer or lender payee with missing data is quoted and never cancelled: `err
 
 ### TC-6.1 — Cancel body carries the standard fields and the three additions
 
-**Request changes:** unconfigured lender. **Expected:** one cancel call whose body has the case VIN, cancel date 2026-10-01, odometer 40000, received date today, empty case number and user ID, reason `Account Paid In Full`, agreement PWT00001 (VSA), contact Lender / FIS / `ersclsupport@smartclaimslender.com`, and loan status `Lien Release Provided`. _Rewritten:_ unconfigured lender set explicitly; agreement PWT00001 replaces V00000001.
+**Request changes:** unconfigured lender. **Expected:** one cancel call whose body has the case VIN, cancel date 2026-10-01, odometer 40000, received date today, empty case number and user ID, reason `Account Paid In Full`, agreement PWT00001 (VSA), contact Lender / FIS / `ersclsupport@smartclaimslender.com`, the dealer payee details of TC-2.1, loan status `Lien Release Provided`, and no other field. _Rewritten:_ unconfigured lender set explicitly; agreement PWT00001 replaces V00000001.
 
 ### TC-6.2 — Cancel reason is translated by UAP
 
@@ -192,6 +196,22 @@ Bespoke, `@timing` (about 9 s). **Provider replies:** cancel `slow(9000, cancelA
 ### TC-8.18 — success true alone is cancelled without a reference
 
 **Provider replies:** cancel 200 `{ success: true }`. **Expected:** `cancelled`, `CANCEL_CASE_CREATED`, `sent_succeeded`, empty reference.
+
+### TC-8.19 — TMIS HTTP 404 is rejected
+
+**Provider replies:** cancel `httpError(404, 'Synthetic not found')`. **Expected:** rejected, message `404: Synthetic not found`.
+
+### TC-8.20 — TMIS HTTP 422 is rejected
+
+**Provider replies:** cancel `httpError(422, 'Synthetic unprocessable')`. **Expected:** rejected, message `422: Synthetic unprocessable`. Only UAP's own 422 is unknown (TC-11.2).
+
+### TC-8.21 — Product Failed with success true is rejected
+
+**Provider replies:** cancel 200 with `success: true` and core Failed (VPP0040), no other product. **Expected:** rejected, message `VPP0040: Synthetic rejection`.
+
+### TC-8.22 — Dropped connection is unknown
+
+**Provider replies:** cancel `dropped()`. **Expected:** unknown, one cancel call.
 
 ## 9. A rejected cancel keeps the quote
 

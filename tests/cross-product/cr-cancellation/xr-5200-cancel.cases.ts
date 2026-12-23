@@ -1,6 +1,7 @@
 import {
     cancelAccepted,
     cancelRejected,
+    dropped,
     errorList,
     httpError,
     jsonNull,
@@ -31,6 +32,9 @@ export const sections = {
     11: "UAP's own answers",
     12: 'TMIS text is returned unchanged',
 } as const
+
+/** Bass Pro Shops Financial Services: with Mazda, the only lenders on channel TMCC-FIS. */
+const BASS_PRO_LENDER = '28894464156139755'
 
 const DEFAULT_LENDER =
     'legacy default lender 99999999999999999 is unconfigured; the row sets it explicitly because our default is TMCC-FIS'
@@ -110,6 +114,45 @@ export const rows: readonly CancellationCase[] = [
         request: { cancelReason: 'Repossession' },
         tmis: {},
         expect: { payee: 'Lender', outcome: 'cancelled' },
+    },
+    {
+        id: 'TC-1.4',
+        title: 'Second TMCC-FIS lender follows the same payee rule',
+        purpose: 'regression',
+        ac: 'AC01',
+        legacy: [],
+        request: { lenderId: BASS_PRO_LENDER, cancelReason: 'Repossession' },
+        tmis: {},
+        expect: {
+            ...cancelled,
+            payee: 'Lender',
+            headers: { 'x-channel-id': 'TMCC-FIS' },
+            cancelBody: {
+                payeeDetails: {
+                    refundPayableTo: 'Lender',
+                    isAddressUpdateRequired: true,
+                    payeeName: 'Bass Pro Shops Financial Services',
+                    addressLine1: '6565 Headquarters Drive',
+                    addressLine2: '',
+                    city: 'Plano',
+                    state: 'TX',
+                    zip: '75034',
+                },
+            },
+        },
+        variants: [
+            {
+                label: 'Payoff pays the customer',
+                request: { lenderId: BASS_PRO_LENDER, cancelReason: 'Payoff' },
+                expect: {
+                    ...cancelled,
+                    payee: 'Customer',
+                    cancelBody: {
+                        payeeDetails: { refundPayableTo: 'Customer' },
+                    },
+                },
+            },
+        ],
     },
     // AC02 payee details (AC03 is asserted inside these rows)
     {
@@ -298,6 +341,7 @@ export const rows: readonly CancellationCase[] = [
         tmis: {},
         expect: {
             calls: { cancel: 1 },
+            exactBodies: true,
             cancelBody: {
                 vin: CASE_VIN,
                 cancelDate: '2026-10-01',
@@ -314,7 +358,17 @@ export const rows: readonly CancellationCase[] = [
                     contactName: 'FIS',
                     contactEmail: 'ersclsupport@smartclaimslender.com',
                 },
-                payeeDetails: { loanStatus: 'Lien Release Provided' },
+                payeeDetails: {
+                    refundPayableTo: 'Selling Dealer',
+                    isAddressUpdateRequired: false,
+                    payeeName: 'PWT Dealer',
+                    addressLine1: '2 Example Way',
+                    addressLine2: '',
+                    city: 'Example',
+                    state: 'TX',
+                    zip: '75002',
+                    loanStatus: 'Lien Release Provided',
+                },
             },
         },
         rewritten: `${DEFAULT_LENDER}; agreement PWT00001 replaces V00000001`,
@@ -656,6 +710,52 @@ export const rows: readonly CancellationCase[] = [
         legacy: [],
         tmis: { cancel: reply({ success: true }) },
         expect: { ...cancelled, refNumber: '' },
+    },
+    {
+        id: 'TC-8.19',
+        title: 'TMIS HTTP 404 is rejected',
+        purpose: 'regression',
+        ac: 'AC08',
+        legacy: [],
+        tmis: { cancel: httpError(404, 'Synthetic not found') },
+        expect: { ...rejected, message: '404: Synthetic not found' },
+    },
+    {
+        id: 'TC-8.20',
+        title: 'TMIS HTTP 422 is rejected',
+        purpose: 'regression',
+        ac: 'AC08',
+        legacy: [],
+        tmis: { cancel: httpError(422, 'Synthetic unprocessable') },
+        expect: { ...rejected, message: '422: Synthetic unprocessable' },
+    },
+    {
+        id: 'TC-8.21',
+        title: 'Product Failed with success true is rejected',
+        purpose: 'regression',
+        ac: 'AC08',
+        legacy: [],
+        tmis: {
+            cancel: reply({
+                success: true,
+                errors: [],
+                coreProductsResponse: {
+                    status: 'Failed',
+                    refNumber: '',
+                    errors: errorList('VPP0040', 'Synthetic rejection'),
+                },
+            }),
+        },
+        expect: { ...rejected, message: 'VPP0040: Synthetic rejection' },
+    },
+    {
+        id: 'TC-8.22',
+        title: 'Dropped connection is unknown',
+        purpose: 'regression',
+        ac: 'AC08',
+        legacy: [],
+        tmis: { cancel: dropped() },
+        expect: unknown,
     },
     // AC09 a rejected cancel keeps the quote
     {

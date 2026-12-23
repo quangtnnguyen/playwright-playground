@@ -8,6 +8,7 @@ import {
     exact,
     found,
     httpError,
+    jsonNull,
     quote,
     quoteFailed,
     raw,
@@ -46,6 +47,15 @@ function quoteFailure(expect: ExpectedOutcome): ExpectedOutcome {
     }
 }
 
+/** An answer UAP made itself: its own text is in the message. */
+function uapError(text: string): ExpectedOutcome {
+    return quoteFailure({
+        outcome: 'error',
+        reasonCode: 'UAP_ERROR',
+        messageIncludes: [text],
+    })
+}
+
 const CODED_MESSAGE =
     "XR-5512: TMIS's error code comes before its text; legacy expected the message without it"
 
@@ -59,6 +69,20 @@ const notActiveQuoted = {
     reasonCode: 'STATUS_NOT_ACTIVE',
     calls: { quote: 1, cancel: 0 },
 } as const
+
+/** `success: true` with an errors entry and no quote values. */
+function errorWithoutValues(code: string, message: string) {
+    return quote(
+        {
+            totalCustomerRefund: undefined,
+            customerRefundAmount: undefined,
+            cancelFee: undefined,
+            adminPortionAmount: undefined,
+            dealerProfitRefundAmount: undefined,
+        },
+        errorList(code, message)
+    )
+}
 
 /** The reason code and message are not agreed yet, so only the stop is checked. */
 const invalidPercent = {
@@ -661,15 +685,9 @@ export const rows: readonly CancellationCase[] = [
         requires: ['P7'],
         rewritten: CODED_MESSAGE,
         tmis: {
-            quote: quote(
-                {
-                    totalCustomerRefund: undefined,
-                    customerRefundAmount: undefined,
-                    cancelFee: undefined,
-                    adminPortionAmount: undefined,
-                    dealerProfitRefundAmount: undefined,
-                },
-                errorList('VPP0018', 'Resource access exception has occured.')
+            quote: errorWithoutValues(
+                'VPP0018',
+                'Resource access exception has occured.'
             ),
         },
         expect: quoteFailure({
@@ -851,6 +869,50 @@ export const rows: readonly CancellationCase[] = [
             message: 'VPP0030: Synthetic odometer',
         }),
     },
+    {
+        id: 'TC-4.26',
+        title: 'T001 error 18 without quote values is retry tomorrow',
+        purpose: 'regression',
+        ac: 'AC04',
+        legacy: [],
+        tmis: { quote: errorWithoutValues('18', 'VPP0018: Host Response') },
+        expect: quoteFailure({
+            ...retryTomorrow,
+            message: '18: VPP0018: Host Response',
+        }),
+    },
+    {
+        id: 'TC-4.27',
+        title: 'T002 error 400 without quote values is retry tomorrow',
+        purpose: 'regression',
+        ac: 'AC04',
+        legacy: [],
+        request: { providerId: MAZDA_PROVIDER },
+        requires: ['P7'],
+        tmis: { quote: errorWithoutValues('400', 'contract is not inforce') },
+        expect: quoteFailure({
+            ...retryTomorrow,
+            message: '400: contract is not inforce',
+        }),
+    },
+    {
+        id: 'TC-4.28',
+        title: 'T001 errors and no values is a quote error',
+        purpose: 'regression',
+        ac: 'AC04',
+        legacy: [],
+        tmis: {
+            quote: errorWithoutValues(
+                'VPP0018',
+                'Resource access exception has occured.'
+            ),
+        },
+        expect: quoteFailure({
+            outcome: 'error',
+            reasonCode: 'PROVIDER_QUOTE_ERROR',
+            message: 'VPP0018: Resource access exception has occured.',
+        }),
+    },
     // AC05 a quote with values stays a quote when it also has an errors entry
     {
         id: 'TC-5.1',
@@ -884,7 +946,30 @@ export const rows: readonly CancellationCase[] = [
         ac: 'AC08',
         legacy: 'XR-5199-AC08-quote-uap-made-error-is-uap-error',
         tmis: { quote: raw('<html>not json</html>') },
-        expect: quoteFailure({ outcome: 'error', reasonCode: 'UAP_ERROR' }),
+        expect: uapError('Error while evaluating JQ expression'),
+    },
+    {
+        id: 'TC-8.2',
+        title: "Quote that fails UAP's response check is UAP_ERROR",
+        purpose: 'regression',
+        ac: 'AC08',
+        legacy: [],
+        tmis: { quote: jsonNull() },
+        expect: uapError('Value should have at most 0 properties'),
+    },
+    {
+        id: 'TC-8.3',
+        title: 'UAP gateway error on the quote is UAP_ERROR',
+        purpose: 'regression',
+        ac: 'AC08',
+        legacy: [],
+        // Contracts Routing accepts any whole number; UAP cannot process this one.
+        request: { cancelOdometer: '9'.repeat(40) },
+        tmis: {},
+        expect: {
+            ...uapError('The upstream server returned an invalid response'),
+            calls: { quote: 0, cancel: 0 },
+        },
     },
     // AC09 what reaches TMIS
     {
@@ -896,6 +981,7 @@ export const rows: readonly CancellationCase[] = [
         tmis: {},
         expect: {
             calls: { quote: 1 },
+            exactBodies: true,
             quoteBody: {
                 agreementCancelQuoteRequests: [
                     {
@@ -949,6 +1035,51 @@ export const rows: readonly CancellationCase[] = [
             contract: {
                 resolutionDescription: 'Synthetic zero refund reason',
                 resolutionCode: 'active',
+            },
+        },
+    },
+    {
+        id: 'TC-10.2',
+        title: 'Zero refund without a reason uses the raw status',
+        purpose: 'regression',
+        ac: 'AC10',
+        legacy: [],
+        tmis: { quote: refund(0) },
+        expect: {
+            outcome: 'not_cancelled',
+            reasonCode: 'REFUND_BELOW_MINIMUM',
+            calls: { quote: 1, cancel: 0 },
+            quote: { refundDue: '0.00' },
+            contract: {
+                resolutionDescription: 'Active',
+                resolutionCode: 'Active',
+            },
+        },
+    },
+    {
+        id: 'TC-10.3',
+        title: 'Expired with a zero refund without a reason names the expiry date',
+        purpose: 'regression',
+        ac: 'AC10',
+        legacy: [],
+        tmis: {
+            search: {
+                firstPass: found(
+                    agreement({
+                        status: 'Expired',
+                        expirationDate: '2027-01-01',
+                    })
+                ),
+            },
+            quote: refund(0),
+        },
+        expect: {
+            ...notActiveQuoted,
+            quote: { refundDue: '0.00' },
+            contract: {
+                resolutionDescription:
+                    "Contract expired in provider's system on 2027-01-01.",
+                resolutionCode: 'Expired',
             },
         },
     },

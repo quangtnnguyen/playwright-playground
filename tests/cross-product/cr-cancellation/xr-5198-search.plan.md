@@ -88,6 +88,22 @@ Every case uses a fresh synthetic VIN and correlation ID and checks the response
 
 **Provider replies:** search agreement without `effectiveDate`, purchased 2024-01-30, both passes. **Expected:** ends at the search: `NONE_MATCHED_CRITERIA`, two searches.
 
+### TC-1.19 — Retail cost 75 below matches
+
+**Provider replies:** search `found(agreement({ retailPrice: 925 }))`. **Expected:** PWT00001 is quoted.
+
+### TC-1.20 — Retail cost 75.01 below does not match
+
+**Provider replies:** retail price 924.99 on both passes. **Expected:** as TC-1.3.
+
+### TC-1.21 — Sale date 14 days earlier matches
+
+**Provider replies:** effective date 2024-01-01. **Expected:** PWT00001 is quoted.
+
+### TC-1.22 — Sale date 15 days earlier does not match
+
+**Provider replies:** effective and purchase dates 2023-12-31 on both passes. **Expected:** as TC-1.3.
+
 ## 2. Tolerances
 
 No cases: the tolerances come from configuration (out of scope, see `traceability.md`).
@@ -140,6 +156,14 @@ Two Active matches; the second (PWT00001) carries the name under test, the first
 
 **Provider replies:** PWT00002 and PWT00001, both PWT Sample. **Expected:** ends at the search: `MULTIPLE_MATCHED`, the same message, one search.
 
+### TC-4.6 — Blank agreement name does not match
+
+**Provider replies:** PWT00002 with a blank customer name and PWT00001 named PWT Sample. **Expected:** PWT00001 is quoted.
+
+### TC-4.7 — Later status groups are not tried by name
+
+**Provider replies:** two Active agreements with other names, and a Cancelled one named PWT Sample. **Expected:** ends at the search: `search_failed`, `MULTIPLE_MATCHED`, one search. The Cancelled agreement is not chosen.
+
 ## 5. The chosen agreement is quoted
 
 ### TC-5.1 — The chosen agreement is quoted
@@ -164,6 +188,10 @@ Two Active matches; the second (PWT00001) carries the name under test, the first
 
 **Provider replies:** search a GAP agreement (never matches VSC), then `found(agreement())`. **Expected:** passes `''`, `Y`; quoted on PWT00001.
 
+### TC-6.5 — VPP0016 with success false runs a second pass
+
+**Provider replies:** pass 1 `searchFailed('VPP0016', …)`, pass 2 finds PWT00001. **Expected:** passes `''`, `Y`; PWT00001 is quoted.
+
 ## 7. No second pass
 
 ### TC-7.1 — No second pass after multiple matched
@@ -173,6 +201,14 @@ Two Active matches; the second (PWT00001) carries the name under test, the first
 ### TC-7.2 — No second pass after a search error
 
 **Provider replies:** search `searchFailed('VPP0001', 'Synthetic search error')`. **Expected:** ends at the search: `error`, `PROVIDER_SEARCH_ERROR`; pass `''` only.
+
+### TC-7.3 — A search error on pass two ends the search
+
+**Provider replies:** pass 1 not found, pass 2 `searchFailed('VPP0001', 'Synthetic search error')`. **Expected:** ends at the search after two passes: `error`, `PROVIDER_SEARCH_ERROR`, message `VPP0001: Synthetic search error`.
+
+### TC-7.4 — Multiple matched on pass two ends the search
+
+**Provider replies:** pass 1 empty, pass 2 two matching agreements with other names. **Expected:** ends at the search after two passes: `search_failed`, `MULTIPLE_MATCHED`.
 
 ## 8. Search failures
 
@@ -241,6 +277,10 @@ Mazda provider, T002 (P7). **Provider replies:** search `httpError(503, 'Synthet
 ### TC-9.8 — No answer within the search timeout is provider timeout
 
 `@timing` (about 20 s, needs P9). **Provider replies:** search `slow(20_000, found(agreement()))`, which arrives after Contracts Routing's 20 s search timeout. **Expected:** ends at the search: `retry_later`, `PROVIDER_TIMEOUT`, one search.
+
+### TC-9.9 — HTTP 503 on pass two is a temporary error
+
+**Provider replies:** pass 1 not found, pass 2 `httpError(503, 'Synthetic service unavailable')`. **Expected:** ends at the search after two passes: `retry_later`, `PROVIDER_TEMPORARY_ERROR`, message `503: Synthetic service unavailable`.
 
 ## 10. Errors
 

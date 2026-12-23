@@ -1,6 +1,5 @@
 import type { APIRequestContext, APIResponse } from '@playwright/test'
 import { assertDataChangesAllowed, routeUrl } from '@config'
-import type { CancellationRequest } from './cancellations.types'
 
 /** Above the flow's 29 s time budget, so a slow but valid answer is not cut off by `actionTimeout`. */
 const CANCELLATION_TIMEOUT_MS = 45_000
@@ -11,7 +10,7 @@ const CANCELLATION_TIMEOUT_MS = 45_000
  */
 export async function postCancellation(
     context: APIRequestContext,
-    payload: CancellationRequest | Record<string, unknown>,
+    payload: unknown,
     correlationId: string | null,
     headers: Record<string, string | null> = {}
 ): Promise<APIResponse> {

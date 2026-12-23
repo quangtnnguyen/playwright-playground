@@ -177,8 +177,14 @@ function messageOf(error: unknown): string {
     return error instanceof Error ? error.message : String(error)
 }
 
-function assertPartial(title: string, actual: unknown, expected: unknown) {
+function assertPartial(
+    title: string,
+    actual: unknown,
+    expected: unknown,
+    exact = false
+) {
     expect(partialProblems(actual, expected), title).toEqual([])
+    if (exact) expect(actual, `${title}, every field`).toEqual(expected)
 }
 
 function ofKind(calls: RecordedCall[], operation: Operation): RecordedCall[] {
@@ -409,10 +415,9 @@ export async function runCancellationCase(
         })
         stage = 'request'
         const started = Date.now()
-        const payload = applyChanges(
-            cancellationRequest(scenario.vin),
-            row.request
-        )
+        const payload =
+            row.rawBody ??
+            applyChanges(cancellationRequest(scenario.vin), row.request)
         response = await postCancellation(context, payload, sent, extraHeaders)
         elapsed = Date.now() - started
         responseEvidence = await parse(response)
@@ -531,13 +536,15 @@ export async function runCancellationCase(
             assertPartial(
                 'quote body',
                 firstQuote?.body,
-                fill(expected.quoteBody, values)
+                fill(expected.quoteBody, values),
+                expected.exactBodies
             )
         if (expected.cancelBody)
             assertPartial(
                 'cancel body',
                 ofKind(calls, 'cancel')[0]?.body,
-                fill(expected.cancelBody, values)
+                fill(expected.cancelBody, values),
+                expected.exactBodies
             )
         for (const [index, call] of calls.entries()) {
             expect(
@@ -826,7 +833,9 @@ async function runVariant(
 ): Promise<void> {
     try {
         const before = await fixtures.tmisSimulator.calls(vin)
-        const payload = applyChanges(cancellationRequest(vin), variant.request)
+        const payload =
+            variant.rawBody ??
+            applyChanges(cancellationRequest(vin), variant.request)
         const started = Date.now()
         const response = await postCancellation(
             context,

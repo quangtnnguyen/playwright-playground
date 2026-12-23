@@ -5,8 +5,8 @@ Migrated from the legacy Postman folder XR-5199 (`legacy-requests.txt`). Cases a
 ## Preconditions
 
 - P1–P6 (see `cr-cancellation.plan.md`).
-- **T002 cases** (TC-4.3, TC-4.5, TC-4.7, TC-4.14, TC-4.15, TC-4.21) send the Mazda provider `14439473524072747789`, whose tenant (T002) comes from the provider configuration. They need P7 (the Mazda provider and its link to lender `28894464156139754` in Contracts Routing); without it they are reported as blocked.
-- TC-4.13 uses a local stack hook and needs P8; without it it is reported as blocked.
+- **T002 cases** (TC-4.3, TC-4.5, TC-4.7, TC-4.14, TC-4.15, TC-4.21, TC-4.25, TC-4.27) send the Mazda provider `14439473524072747789`, whose tenant (T002) comes from the provider configuration. They need P7 (the Mazda provider and its link to lender `28894464156139754` in Contracts Routing); without it they are reported as blocked.
+- TC-4.13 and TC-4.29 use a local stack hook and need P8; without it it is reported as blocked.
 - TC-4.22 needs P9 (raised search and quote timeouts); without it it is reported as blocked.
 - Unless a case says otherwise, the provider replies are `happyPath()`: search finds `agreement()` (PWT00001, VSA, Active, expires 2029-01-15), the quote refunds 250.00 (fee 25.00, 25.0 percent, admin 50.00, dealer 100.00), and the cancel is accepted. The cancel date is 2026-10-01.
 - A **quote failure** below is quoted once and never cancelled (`not_sent`, one quote call, no cancel call).
@@ -234,6 +234,22 @@ Mazda provider, T002 (P7). **Provider replies:** as TC-4.23. **Expected:** as TC
 
 _Known gap_ `quote-http-400-reason`, as TC-4.18.
 
+### TC-4.26 — T001 error 18 without quote values is retry tomorrow
+
+**Provider replies:** quote `success: true` without refund, fee, or obligations, and an errors entry 18 `VPP0018: Host Response`. **Expected:** quote failure, retry tomorrow, message `18: VPP0018: Host Response`.
+
+### TC-4.27 — T002 error 400 without quote values is retry tomorrow
+
+T002 (P7). **Provider replies:** as TC-4.26, with the error 400 `contract is not inforce`. **Expected:** quote failure, retry tomorrow, message `400: contract is not inforce`.
+
+### TC-4.28 — T001 errors and no values is a quote error
+
+**Provider replies:** as TC-4.15, for T001. **Expected:** as TC-4.15.
+
+### TC-4.29 — Token HTTP 503 is retry later
+
+Bespoke. **Hook:** as TC-4.13, while the fault listener answers token requests with 503 (needs P8; restored to 401 afterwards). **Expected:** `retry_later`, `PROVIDER_TOKEN_FAILURE`, `not_sent`; contract PWT00001, quote null; one search, no quote or cancel at the simulator; the listener served at least one 503.
+
 ## 5. A quote with values and an error
 
 ### TC-5.1 — Quote with values and an error reaches the cancel
@@ -254,13 +270,21 @@ No separate cases: the T002 cases in section 4 send the Mazda provider and rely 
 
 ### TC-8.1 — UAP-made error is UAP_ERROR
 
-**Provider replies:** quote `raw('<html>not json</html>')`: UAP's response transformer fails. **Expected:** quote failure, `error`, `UAP_ERROR`.
+**Provider replies:** quote `raw('<html>not json</html>')`: UAP's response transformer fails. **Expected:** quote failure, `error`, `UAP_ERROR`, with UAP's text `Error while evaluating JQ expression` in the message.
+
+### TC-8.2 — Quote that fails UAP's response check is UAP_ERROR
+
+**Provider replies:** quote `jsonNull()`: UAP's quote response schema rejects it (HTTP 422). **Expected:** quote failure, `error`, `UAP_ERROR`, with UAP's text `Value should have at most 0 properties` in the message.
+
+### TC-8.3 — UAP gateway error on the quote is UAP_ERROR
+
+**Request changes:** a 40-digit cancelOdometer, which Contracts Routing accepts and UAP cannot process. **Expected:** `error`, `UAP_ERROR`, `not_sent`, with UAP's text `The upstream server returned an invalid response` in the message; no quote or cancel at the simulator.
 
 ## 9. What reaches TMIS
 
 ### TC-9.1 — Quote request reaches TMIS as the standard quote
 
-**Expected:** one quote whose body has one request for agreement PWT00001 (odometer 40000, received today, cancel date 2026-10-01, VSA, empty calculation code, reason code, and description), the case VIN, dealer PWT-DEALER, empty user ID and case number, source `FIS`, and user type `Lienholder`. _Rewritten:_ agreement PWT00001 and dealer PWT-DEALER replace V00000001 and D0001.
+**Expected:** one quote whose body has one request for agreement PWT00001 (odometer 40000, received today, cancel date 2026-10-01, VSA, empty calculation code, reason code, and description), the case VIN, dealer PWT-DEALER, empty user ID and case number, source `FIS`, and user type `Lienholder`, and no other field. _Rewritten:_ agreement PWT00001 and dealer PWT-DEALER replace V00000001 and D0001.
 
 ### TC-9.2 — Null odometer is sent as null
 
@@ -271,3 +295,11 @@ No separate cases: the T002 cases in section 4 send the Mazda provider and rely 
 ### TC-10.1 — Zero refund reason is kept unchanged
 
 **Provider replies:** quote `zeroRefund()` (refund 0, reason `Synthetic zero refund reason`). **Expected:** `not_cancelled`, `REFUND_BELOW_MINIMUM`, refund `0.00`, one quote, no cancel; contract resolution description `Synthetic zero refund reason`, resolution code `active`.
+
+### TC-10.2 — Zero refund without a reason uses the raw status
+
+**Provider replies:** quote `refund(0)`, reason null. **Expected:** `not_cancelled`, `REFUND_BELOW_MINIMUM`; resolution description and code `Active`.
+
+### TC-10.3 — Expired with a zero refund without a reason names the expiry date
+
+**Provider replies:** agreement Expired on 2027-01-01, quote as TC-10.2. **Expected:** `not_cancelled`, `STATUS_NOT_ACTIVE`; description `Contract expired in provider's system on 2027-01-01.`, code `Expired`.
