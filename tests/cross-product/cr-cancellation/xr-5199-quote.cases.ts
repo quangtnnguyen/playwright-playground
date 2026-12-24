@@ -84,9 +84,10 @@ function errorWithoutValues(code: string, message: string) {
     )
 }
 
-/** The reason code and message are not agreed yet, so only the stop is checked. */
 const invalidPercent = {
     outcome: 'error',
+    reasonCode: 'PROVIDER_QUOTE_ERROR',
+    message: "The provider's refund percentage is outside 0 to 100",
     cancelCallStatus: 'not_sent',
     calls: { quote: 1, cancel: 0 },
 } as const
@@ -463,7 +464,6 @@ export const rows: readonly CancellationCase[] = [
         purpose: 'regression',
         ac: 'AC03',
         legacy: [],
-        knownGap: 'invalid-refund-percentage',
         tmis: { quote: quote({ refundPercentage: 150 }) },
         expect: invalidPercent,
     },
@@ -473,7 +473,6 @@ export const rows: readonly CancellationCase[] = [
         purpose: 'regression',
         ac: 'AC03',
         legacy: [],
-        knownGap: 'invalid-refund-percentage',
         tmis: { quote: quote({ refundPercentage: -5 }) },
         expect: invalidPercent,
     },
