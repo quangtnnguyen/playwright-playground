@@ -103,6 +103,8 @@ export function assertCancellationResponseContract(body: unknown): void {
     for (const key of ['vin', 'productType', 'outcome', 'reasonCode'])
         expect(typeof b[key], key).toBe('string')
     stringOrNull(b.message, 'message')
+    if (typeof b.message === 'string')
+        expect(b.message.length, 'message length').toBeLessThanOrEqual(254)
     stringOrNull(b.refNumber, 'refNumber')
     if (b.contract !== null) {
         expect(typeof b.contract, 'contract').toBe('object')
@@ -194,6 +196,37 @@ export function assertOutcomeConsistency(body: CancellationResponse): void {
     }
 }
 
+/**
+ * The messages of a validation body by field. An entry has no field member: its message starts
+ * with the quoted field path (`'dealer.city' ...`), or names no field when the body is not JSON.
+ */
+export function validationMessages(
+    errors: CancellationError['errors']
+): Record<string, string[]> {
+    const messages: Record<string, string[]> = {}
+    for (const { errorDescription } of errors ?? []) {
+        const field = /^'([^']+)'/.exec(errorDescription)?.[1] ?? 'body'
+        ;(messages[field] ??= []).push(errorDescription)
+    }
+    return messages
+}
+
+/** `errors` is a list of `{ errorCode, errorDescription }` for a validation error, else null. */
+function assertErrorEntries(body: CancellationError): void {
+    if (body.title !== 'General.Validation') {
+        expect(body.errors, 'errors').toBeNull()
+        return
+    }
+    expect(Array.isArray(body.errors), 'errors is a list').toBe(true)
+    expect(body.errors, 'errors').not.toHaveLength(0)
+    for (const entry of body.errors!) {
+        expect(entry, 'errors entry').toEqual({
+            errorCode: '400',
+            errorDescription: expect.stringMatching(/./),
+        })
+    }
+}
+
 /** A problem+json body with every member, a published title, and the expected fields. */
 export function assertCancellationError(
     body: unknown,
@@ -214,12 +247,14 @@ export function assertCancellationError(
     if (expected.title) expect(b.title, 'problem title').toBe(expected.title)
     if (expected.detail !== undefined)
         expect(b.detail, 'problem detail').toBe(expected.detail)
+    assertErrorEntries(b)
+    const messages = validationMessages(b.errors)
     if (Array.isArray(expected.errors)) {
-        expect(Object.keys(b.errors ?? {}), 'error fields').toEqual(
+        expect(Object.keys(messages), 'error fields').toEqual(
             expect.arrayContaining(expected.errors)
         )
     } else if (expected.errors) {
-        for (const [field, messages] of Object.entries(expected.errors))
-            expect(b.errors?.[field], `errors.${field}`).toEqual(messages)
+        for (const [field, want] of Object.entries(expected.errors))
+            expect(messages[field], `errors of ${field}`).toEqual(want)
     }
 }

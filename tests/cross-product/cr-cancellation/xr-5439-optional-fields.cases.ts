@@ -183,14 +183,8 @@ export const rows: readonly CancellationCase[] = [
             status: 400,
             title: 'General.Validation',
             errors: ['providerId'],
-            // `errors` matches with arrayContaining, which cannot prove a field is absent.
-            fields: {
-                errors: {
-                    'customer.firstName': undefined,
-                    'customer.lastName': undefined,
-                    'customer.zipCode': undefined,
-                },
-            },
+            // The names above may be a subset; one entry proves there is no customer field error.
+            fields: { errors: [{ errorCode: '400' }] },
         },
     },
     // AC02 customer payee data

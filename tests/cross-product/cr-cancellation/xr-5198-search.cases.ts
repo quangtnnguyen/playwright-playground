@@ -9,10 +9,12 @@ import {
     notFound,
     reply,
     searchFailed,
+    slow,
 } from '@simulator/tmis/replies'
 import {
     CASE_VIN,
     CORRELATION,
+    MAZDA_PROVIDER,
     UNCONFIGURED_LENDER,
     type CancellationCase,
     type ExpectedOutcome,
@@ -60,6 +62,8 @@ const multipleMatched = {
 } as const
 /** Product type GAP never matches the request's VSC contract. */
 const NO_MATCH = { productType: 'GAP' } as const
+/** The first tenant's (T001) Lexus provider. */
+const LEXUS_PROVIDER = '14868882622884533874'
 const NAME_DATA =
     'name tie-break uses the repository customer PWT Sample (first PWT, last Sample)'
 
@@ -188,7 +192,183 @@ export const rows: readonly CancellationCase[] = [
         },
         expect: noQuote(noneMatched),
     },
+    {
+        id: 'TC-1.10',
+        title: 'Product type EWT matches EWU',
+        purpose: 'regression',
+        ac: 'AC01',
+        legacy: [],
+        request: { productType: 'EWT' },
+        tmis: {
+            search: { firstPass: found(agreement({ productType: 'EWU' })) },
+        },
+        expect: quoted,
+    },
+    {
+        id: 'TC-1.11',
+        title: 'Product type MNT matches PPM',
+        purpose: 'regression',
+        ac: 'AC01',
+        legacy: [],
+        request: { productType: 'MNT' },
+        tmis: {
+            search: { firstPass: found(agreement({ productType: 'PPM' })) },
+        },
+        expect: quoted,
+    },
+    {
+        id: 'TC-1.12',
+        title: 'Product type PPM matches PPM',
+        purpose: 'regression',
+        ac: 'AC01',
+        legacy: [],
+        request: { productType: 'PPM' },
+        tmis: {
+            search: { firstPass: found(agreement({ productType: 'PPM' })) },
+        },
+        expect: quoted,
+    },
+    {
+        id: 'TC-1.13',
+        title: 'Product type TW matches TWL',
+        purpose: 'regression',
+        ac: 'AC01',
+        legacy: [],
+        request: { productType: 'TW' },
+        tmis: {
+            search: { firstPass: found(agreement({ productType: 'TWL' })) },
+        },
+        expect: quoted,
+    },
+    {
+        id: 'TC-1.14',
+        title: 'Product type TW matches TWP',
+        purpose: 'regression',
+        ac: 'AC01',
+        legacy: [],
+        request: { productType: 'TW' },
+        tmis: {
+            search: { firstPass: found(agreement({ productType: 'TWP' })) },
+        },
+        expect: quoted,
+    },
+    {
+        id: 'TC-1.15',
+        title: 'Product type GAP matches GAP',
+        purpose: 'regression',
+        ac: 'AC01',
+        legacy: [],
+        request: { productType: 'GAP' },
+        tmis: {
+            search: { firstPass: found(agreement({ productType: 'GAP' })) },
+        },
+        expect: quoted,
+    },
+    {
+        id: 'TC-1.16',
+        title: 'Product type KEY matches KEY',
+        purpose: 'regression',
+        ac: 'AC01',
+        legacy: [],
+        request: { productType: 'KEY' },
+        tmis: {
+            search: { firstPass: found(agreement({ productType: 'KEY' })) },
+        },
+        expect: quoted,
+    },
+    {
+        id: 'TC-1.17',
+        title: 'Purchase date 14 days apart matches without an effective date',
+        purpose: 'regression',
+        ac: 'AC01',
+        legacy: [],
+        tmis: {
+            search: {
+                firstPass: found(
+                    agreement({
+                        effectiveDate: undefined,
+                        purchaseDate: '2024-01-29',
+                    })
+                ),
+            },
+        },
+        expect: quoted,
+    },
+    {
+        id: 'TC-1.18',
+        title: 'Purchase date 15 days apart does not match',
+        purpose: 'regression',
+        ac: 'AC01',
+        legacy: [],
+        tmis: {
+            search: {
+                firstPass: found(
+                    agreement({
+                        effectiveDate: undefined,
+                        purchaseDate: '2024-01-30',
+                    })
+                ),
+                secondPass: 'same',
+            },
+        },
+        expect: noQuote(noneMatched),
+    },
     // AC03 status groups: the first agreement in the reply is the one that must lose
+    {
+        id: 'TC-1.19',
+        title: 'Retail cost 75 below matches',
+        purpose: 'regression',
+        ac: 'AC01',
+        legacy: [],
+        tmis: { search: { firstPass: found(agreement({ retailPrice: 925 })) } },
+        expect: quoted,
+    },
+    {
+        id: 'TC-1.20',
+        title: 'Retail cost 75.01 below does not match',
+        purpose: 'regression',
+        ac: 'AC01',
+        legacy: [],
+        tmis: {
+            search: {
+                firstPass: found(agreement({ retailPrice: 924.99 })),
+                secondPass: 'same',
+            },
+        },
+        expect: noQuote(noneMatched),
+    },
+    {
+        id: 'TC-1.21',
+        title: 'Sale date 14 days earlier matches',
+        purpose: 'regression',
+        ac: 'AC01',
+        legacy: [],
+        tmis: {
+            search: {
+                firstPass: found(agreement({ effectiveDate: '2024-01-01' })),
+            },
+        },
+        expect: quoted,
+    },
+    {
+        id: 'TC-1.22',
+        title: 'Sale date 15 days earlier does not match',
+        purpose: 'regression',
+        ac: 'AC01',
+        legacy: [],
+        tmis: {
+            search: {
+                firstPass: found(
+                    agreement({
+                        effectiveDate: '2023-12-31',
+                        purchaseDate: '2023-12-31',
+                    })
+                ),
+                secondPass: 'same',
+            },
+        },
+        expect: noQuote(noneMatched),
+    },
     {
         id: 'TC-3.1',
         title: 'Active wins over a rejected agreement',
@@ -279,6 +459,29 @@ export const rows: readonly CancellationCase[] = [
         expect: quoted,
         rewritten:
             'the second agreement keeps number V00000002 because the voided-search hook keys on it',
+    },
+    {
+        id: 'TC-3.5',
+        title: 'Active wins over cancelled',
+        purpose: 'regression',
+        ac: 'AC03',
+        legacy: [],
+        tmis: {
+            search: {
+                firstPass: found(
+                    agreement({
+                        number: 'PWT00002',
+                        status: 'Cancelled',
+                        cancellationDetails: cancellation(),
+                    }),
+                    agreement()
+                ),
+            },
+        },
+        expect: {
+            ...quoted,
+            contract: { agreementNumber: 'PWT00001', mappedStatus: 'Active' },
+        },
     },
     // AC04 name tie-break: two Active matches
     {
@@ -376,6 +579,45 @@ export const rows: readonly CancellationCase[] = [
         },
         expect: noQuote(multipleMatched),
     },
+    {
+        id: 'TC-4.6',
+        title: 'Blank agreement name does not match',
+        purpose: 'regression',
+        ac: 'AC04',
+        legacy: [],
+        tmis: {
+            search: {
+                firstPass: found(
+                    agreement({ number: 'PWT00002', customerName: '' }),
+                    agreement()
+                ),
+            },
+        },
+        expect: quoted,
+    },
+    {
+        id: 'TC-4.7',
+        title: 'Later status groups are not tried by name',
+        purpose: 'regression',
+        ac: 'AC04',
+        legacy: [],
+        tmis: {
+            search: {
+                firstPass: found(
+                    agreement({
+                        number: 'PWT00002',
+                        customerName: 'Other Person',
+                    }),
+                    agreement({
+                        number: 'PWT00003',
+                        customerName: 'Another Person',
+                    }),
+                    agreement({ status: 'Cancelled' })
+                ),
+            },
+        },
+        expect: noQuote(multipleMatched),
+    },
     // AC05 the chosen agreement is quoted
     {
         id: 'TC-5.1',
@@ -452,6 +694,20 @@ export const rows: readonly CancellationCase[] = [
         },
         expect: { ...quoted, passes: ['', 'Y'] },
     },
+    {
+        id: 'TC-6.5',
+        title: 'VPP0016 with success false runs a second pass',
+        purpose: 'regression',
+        ac: 'AC06',
+        legacy: [],
+        tmis: {
+            search: {
+                firstPass: searchFailed('VPP0016', 'Agreement not found.'),
+                secondPass: found(agreement()),
+            },
+        },
+        expect: { ...quoted, passes: ['', 'Y'] },
+    },
     // AC07 no second pass
     {
         id: 'TC-7.1',
@@ -491,6 +747,49 @@ export const rows: readonly CancellationCase[] = [
             outcome: 'error',
             reasonCode: 'PROVIDER_SEARCH_ERROR',
             passes: [''],
+        }),
+    },
+    {
+        id: 'TC-7.3',
+        title: 'A search error on pass two ends the search',
+        purpose: 'regression',
+        ac: 'AC07',
+        legacy: [],
+        tmis: {
+            search: {
+                firstPass: notFound(),
+                secondPass: searchFailed('VPP0001', 'Synthetic search error'),
+            },
+        },
+        expect: noQuote({
+            outcome: 'error',
+            reasonCode: 'PROVIDER_SEARCH_ERROR',
+            message: 'VPP0001: Synthetic search error',
+            passes: ['', 'Y'],
+        }),
+    },
+    {
+        id: 'TC-7.4',
+        title: 'Multiple matched on pass two ends the search',
+        purpose: 'regression',
+        ac: 'AC07',
+        legacy: [],
+        tmis: {
+            search: {
+                firstPass: noAgreements(),
+                secondPass: found(
+                    agreement({
+                        number: 'PWT00002',
+                        customerName: 'Other Person',
+                    }),
+                    agreement({ customerName: 'Another Person' })
+                ),
+            },
+        },
+        expect: noQuote({
+            outcome: 'search_failed',
+            reasonCode: 'MULTIPLE_MATCHED',
+            passes: ['', 'Y'],
         }),
     },
     // AC08 search failures
@@ -613,6 +912,28 @@ export const rows: readonly CancellationCase[] = [
             passes: ['', 'Y'],
         }),
     },
+    {
+        id: 'TC-8.8',
+        title: 'Agreements without a success key are a search error',
+        purpose: 'regression',
+        ac: 'AC08',
+        legacy: [],
+        knownGap: 'search-without-success',
+        tmis: {
+            search: {
+                firstPass: reply({
+                    agreementsSearchResponses: [agreement()],
+                    errors: [],
+                }),
+            },
+        },
+        expect: noQuote({
+            outcome: 'error',
+            reasonCode: 'PROVIDER_SEARCH_ERROR',
+            message: 'Unknown Error from TMIS',
+            calls: { search: 1 },
+        }),
+    },
     // AC09 retry later (the fault-code request is excluded)
     {
         id: 'TC-9.1',
@@ -684,6 +1005,61 @@ export const rows: readonly CancellationCase[] = [
         expect: noQuote({
             outcome: 'retry_later',
             reasonCode: 'PROVIDER_TEMPORARY_ERROR',
+            message: '502: The upstream server returned an invalid response',
+        }),
+    },
+    {
+        id: 'TC-9.7',
+        title: 'T002 HTTP 503 is a temporary error',
+        purpose: 'regression',
+        ac: 'AC09',
+        legacy: [],
+        request: { providerId: MAZDA_PROVIDER },
+        requires: ['P7'],
+        tmis: {
+            search: {
+                firstPass: httpError(503, 'Synthetic service unavailable'),
+            },
+        },
+        expect: noQuote({
+            outcome: 'retry_later',
+            reasonCode: 'PROVIDER_TEMPORARY_ERROR',
+            message: '503: Synthetic service unavailable',
+            calls: { search: 1 },
+        }),
+    },
+    {
+        id: 'TC-9.8',
+        title: 'No answer within the search timeout is provider timeout',
+        purpose: 'regression',
+        ac: 'AC09',
+        legacy: [],
+        requires: ['P9'],
+        // Contracts Routing gives up at 20 s, before the delayed reply can reach it.
+        tmis: { search: { firstPass: slow(20_000, found(agreement())) } },
+        expect: noQuote({
+            outcome: 'retry_later',
+            reasonCode: 'PROVIDER_TIMEOUT',
+            calls: { search: 1 },
+        }),
+    },
+    {
+        id: 'TC-9.9',
+        title: 'HTTP 503 on pass two is a temporary error',
+        purpose: 'regression',
+        ac: 'AC09',
+        legacy: [],
+        tmis: {
+            search: {
+                firstPass: notFound(),
+                secondPass: httpError(503, 'Synthetic service unavailable'),
+            },
+        },
+        expect: noQuote({
+            outcome: 'retry_later',
+            reasonCode: 'PROVIDER_TEMPORARY_ERROR',
+            message: '503: Synthetic service unavailable',
+            passes: ['', 'Y'],
         }),
     },
     // AC10 errors
@@ -810,5 +1186,56 @@ export const rows: readonly CancellationCase[] = [
         },
         rewritten:
             'legacy default lender 99999999999999999 is unconfigured (channel FIS); the row sets it explicitly because our default is TMCC-FIS',
+    },
+    {
+        id: 'TC-13.2',
+        title: 'Linked lender sends the TMCC-FIS channel',
+        purpose: 'regression',
+        ac: 'AC13',
+        legacy: [],
+        tmis: {},
+        expect: {
+            calls: { search: 1, quote: 1, cancel: 1 },
+            headers: {
+                'x-brand-id': 'T',
+                'x-tenant-id': 'T001',
+                'x-channel-id': 'TMCC-FIS',
+            },
+        },
+    },
+    {
+        id: 'TC-13.3',
+        title: 'Lexus provider sends brand L and tenant T001',
+        purpose: 'regression',
+        ac: 'AC13',
+        legacy: [],
+        request: { providerId: LEXUS_PROVIDER },
+        tmis: {},
+        expect: {
+            calls: { search: 1, quote: 1, cancel: 1 },
+            headers: {
+                'x-brand-id': 'L',
+                'x-tenant-id': 'T001',
+                'x-channel-id': 'TMCC-FIS',
+            },
+        },
+    },
+    {
+        id: 'TC-13.4',
+        title: 'Mazda provider sends brand M and tenant T002',
+        purpose: 'regression',
+        ac: 'AC13',
+        legacy: [],
+        request: { providerId: MAZDA_PROVIDER },
+        requires: ['P7'],
+        tmis: {},
+        expect: {
+            calls: { search: 1, quote: 1, cancel: 1 },
+            headers: {
+                'x-brand-id': 'M',
+                'x-tenant-id': 'T002',
+                'x-channel-id': 'TMCC-FIS',
+            },
+        },
     },
 ]

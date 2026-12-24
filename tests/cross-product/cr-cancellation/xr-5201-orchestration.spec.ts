@@ -225,6 +225,65 @@ test.describe.serial(
                 })
             }
         )
+        test(
+            'TC-6.4 — Too little time for the second search is a timeout',
+            { tag: ['@regression', '@ac-07', '@timing'] },
+            async ({ runCancellationCase }) => {
+                test.setTimeout(120_000)
+                await runCancellationCase({
+                    id: 'TC-6.4',
+                    title: 'Too little time for the second search is a timeout',
+                    purpose: 'regression',
+                    ac: 'AC07',
+                    legacy: [],
+                    requires: ['P9'],
+                    tmis: {
+                        search: {
+                            firstPass: slow(10_000, noAgreements()),
+                            secondPass: found(agreement()),
+                        },
+                    },
+                    expect: {
+                        outcome: 'error',
+                        reasonCode: 'TIMEOUT',
+                        cancelCallStatus: 'not_sent',
+                        maxMs: 29_000,
+                        passes: [''],
+                        contract: null,
+                        quote: null,
+                        calls: { search: 1, quote: 0, cancel: 0 },
+                    },
+                })
+            }
+        )
+        // The cancel starts only with its full timeout left, so its timeout always ends first.
+        test(
+            'TC-6.5 — Cancel started late still answers within the budget',
+            { tag: ['@regression', '@ac-08', '@timing'] },
+            async ({ runCancellationCase }) => {
+                test.setTimeout(120_000)
+                await runCancellationCase({
+                    id: 'TC-6.5',
+                    title: 'Cancel started late still answers within the budget',
+                    purpose: 'regression',
+                    ac: 'AC08',
+                    legacy: [],
+                    requires: ['P9'],
+                    tmis: {
+                        search: { firstPass: slow(9_000, found(agreement())) },
+                        quote: slow(8_000, quote()),
+                        cancel: slow(9_000, cancelAccepted('430008005')),
+                    },
+                    expect: {
+                        outcome: 'error',
+                        reasonCode: 'CANCEL_RESULT_UNKNOWN',
+                        cancelCallStatus: 'unknown',
+                        maxMs: 29_000,
+                        calls: { search: 1, quote: 1, cancel: 1 },
+                    },
+                })
+            }
+        )
     }
 )
 

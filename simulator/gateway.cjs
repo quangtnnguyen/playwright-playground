@@ -10,7 +10,9 @@
  *   MAX_DELAY_MS are awaited.
  * - The fault listener (container port 8444, published on SIM_FAULT_PORT) answers POST to each
  *   provider's `faultTokenPath` (for TMIS, /tmis-token-fault: the TMISFAULT provider's token
- *   URL) with 401 and anything else with 501.
+ *   URL) with 401 and anything else with 501. `POST /__pwt/token-fault` on the admin listener
+ *   switches one provider to 503; it returns to 401 when switched back or after
+ *   TOKEN_FAULT_TTL_MS, so an interrupted run cannot leave it changed.
  */
 
 const http = require('node:http')
@@ -23,6 +25,11 @@ const CAPABILITY = 'pwt-secure-gateway-v1'
 const MAX_BODY_BYTES = 1024 * 1024
 const UPSTREAM_TIMEOUT_MS = 60_000
 const MAX_DELAY_MS = 55_000
+const TOKEN_FAULT_TTL_MS = 60_000
+const TOKEN_FAULTS = {
+    401: 'Token Authentication Failure',
+    503: 'Service Unavailable',
+}
 const FAULT_HEADER = 'x-pwt-fault'
 const AUTH_PRESENT_HEADER = 'x-pwt-authorization-present'
 const sensitiveName = /authorization|cookie|secret|password|token|api[-_]?key/i
@@ -121,18 +128,51 @@ async function sendUpstream(response, upstream, stripSensitive) {
     response.end(Buffer.from(await upstream.arrayBuffer()))
 }
 
-function createFaultHandler(routes = PROVIDER_ROUTES) {
-    const faultPaths = new Set(routes.map((route) => route.faultTokenPath))
+/**
+ * The switched token faults, shared by the admin and fault listeners. `set` returns how many
+ * token requests the previous switch answered; 401 is the default and removes the switch.
+ */
+function createTokenFaults(now = Date.now) {
+    const switched = new Map()
+    return {
+        set(id, status) {
+            const served = switched.get(id)?.served ?? 0
+            if (status === 401) switched.delete(id)
+            else
+                switched.set(id, {
+                    status,
+                    served: 0,
+                    until: now() + TOKEN_FAULT_TTL_MS,
+                })
+            return served
+        },
+        answer(id) {
+            const fault = switched.get(id)
+            if (!fault || now() >= fault.until) return 401
+            fault.served++
+            return fault.status
+        },
+    }
+}
+
+function createFaultHandler(
+    routes = PROVIDER_ROUTES,
+    tokenFaults = createTokenFaults()
+) {
+    const faultPaths = new Map(
+        routes.map((route) => [route.faultTokenPath, route.id])
+    )
     return async (request, response) => {
         try {
             const url = new URL(request.url, 'http://localhost')
             await readBody(request)
             if (request.method === 'POST' && faultPaths.has(url.pathname)) {
-                reply(response, 401, {
+                const status = tokenFaults.answer(faultPaths.get(url.pathname))
+                reply(response, status, {
                     errors: [
                         {
-                            code: '401',
-                            message: 'Token Authentication Failure',
+                            code: String(status),
+                            message: TOKEN_FAULTS[status],
                         },
                     ],
                 })
@@ -157,6 +197,7 @@ function createGatewayHandler({
     clientId,
     clientSecret,
     allowAdmin,
+    tokenFaults = createTokenFaults(),
 }) {
     const configured =
         providers ||
@@ -225,6 +266,26 @@ function createGatewayHandler({
                         equal(input.clientId, provider.clientId) &&
                         equal(input.clientSecret, provider.clientSecret)
                     reply(response, valid ? 200 : 409, { matches: valid })
+                    return
+                }
+                if (
+                    request.method === 'POST' &&
+                    url.pathname === '/__pwt/token-fault'
+                ) {
+                    const input = JSON.parse(
+                        (await readBody(request)).toString()
+                    )
+                    if (!configured.some((item) => item.id === input.provider))
+                        reply(response, 404, { error: 'unknown provider' })
+                    else if (![401, 503].includes(input.status))
+                        reply(response, 400, { error: 'unsupported status' })
+                    else
+                        reply(response, 200, {
+                            served: tokenFaults.set(
+                                input.provider,
+                                input.status
+                            ),
+                        })
                     return
                 }
                 reply(response, 404, { error: 'not found' })
@@ -377,7 +438,8 @@ function createGatewayHandler({
 if (require.main === module) {
     const providers = providersFromEnv(process.env)
     const backendUrl = 'http://wiremock-secure:8080'
-    const common = { backendUrl, providers }
+    const tokenFaults = createTokenFaults()
+    const common = { backendUrl, providers, tokenFaults }
     const pfx = fs.readFileSync('/certs/tmis-sim.p12')
     const passphrase = process.env.SIM_KEYSTORE_PASSWORD
     if (!passphrase) throw new Error('SIM_KEYSTORE_PASSWORD is required')
@@ -391,7 +453,10 @@ if (require.main === module) {
         )
         .listen(8443, '0.0.0.0')
     https
-        .createServer({ pfx, passphrase }, createFaultHandler())
+        .createServer(
+            { pfx, passphrase },
+            createFaultHandler(providers, tokenFaults)
+        )
         .listen(8444, '0.0.0.0')
 }
 
@@ -400,4 +465,6 @@ module.exports = {
     MAX_DELAY_MS,
     createGatewayHandler,
     createFaultHandler,
+    createTokenFaults,
+    TOKEN_FAULT_TTL_MS,
 }

@@ -5,7 +5,7 @@ Migrated from the legacy Postman folder XR-5201 (`legacy-requests.txt`). AC01, A
 ## Preconditions
 
 - P1–P6 (see `cr-cancellation.plan.md`).
-- **Time budget (section 6)** needs P9: Contracts Routing's effective search timeout above 15 s and quote timeout above 11 s (the `fis-local` compose sets search 20 s, quote 12 s, cancel 7 s, budget 29 s with a 2 s margin). P9 is probed once per worker with a 15.5 s search and an 11.5 s quote. To reproduce the P9 block, start `fis-local` with the service's default (shorter) UAP timeouts; the three cases then report `blocked by prerequisite P9: effective search timeout not above 15 s`.
+- **Time budget (section 6)** needs P9: Contracts Routing's effective search timeout above 15 s and quote timeout above 11 s (the `fis-local` compose sets search 20 s, quote 12 s, cancel 7 s, budget 29 s with a 2 s margin). P9 is probed once per worker with a 15.5 s search and an 11.5 s quote. To reproduce the P9 block, start `fis-local` with the service's default (shorter) UAP timeouts; the cases then report `blocked by prerequisite P9: effective search timeout not above 15 s`.
 - Unless a case says otherwise, the provider replies are `happyPath()`: search finds `agreement()` (PWT00001, VSA, Active, expires 2029-01-15), the quote refunds 250.00, and the cancel is accepted.
 
 Every case uses a fresh synthetic VIN and correlation ID and checks the response contract, the outcome table, the echoed correlation ID, and the correlation ID forwarded on every provider call. Reports attach `tmis-scenario.json` and `provider-calls.json`.
@@ -103,6 +103,14 @@ Legacy AC07. **Provider replies:** search pass 1 `slow(5000, noAgreements())`, p
 ### TC-6.3 — Time runs out after the cancel started
 
 Legacy AC08. **Provider replies:** cancel `slow(9000, cancelAccepted('430008001'))`, after the 7 s cancel timeout. **Expected:** `error`, `CANCEL_RESULT_UNKNOWN`, `unknown`, one cancel call.
+
+### TC-6.4 — Too little time for the second search is a timeout
+
+AC07. **Provider replies:** search pass 1 `slow(10000, noAgreements())`: about 17 s remain, under the margin plus the 20 s search timeout. **Expected:** `error`, `TIMEOUT`, `not_sent`, within 29 s; pass `''` only; contract and quote null; no quote or cancel.
+
+### TC-6.5 — Cancel started late still answers within the budget
+
+AC08. **Provider replies:** search `slow(9000, …)`, quote `slow(8000, …)`, cancel `slow(9000, …)`. **Expected:** `error`, `CANCEL_RESULT_UNKNOWN`, `unknown`, within 29 s, one cancel call. A cancel starts only when its full timeout is left, so its own timeout always ends before the budget.
 
 ## 12. Logging
 

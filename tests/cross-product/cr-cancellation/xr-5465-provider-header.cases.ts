@@ -329,6 +329,31 @@ export const rows: readonly CancellationCase[] = [
             },
         ],
     },
+    {
+        id: 'TC-5.3',
+        title: 'Body that is not a JSON object is 400',
+        purpose: 'regression',
+        ac: 'AC06',
+        legacy: [],
+        rawBody: [],
+        headers: NO_HEADER,
+        tmis: 'not-reached',
+        expect: {
+            status: 400,
+            title: 'General.Validation',
+            logs: { uapCalls: [] },
+        },
+        variants: ['PWT text', 5].map((value) => ({
+            label: `body ${JSON.stringify(value)}`,
+            request: {},
+            rawBody: value,
+            expect: {
+                status: 400,
+                title: 'General.Validation' as const,
+                calls: noCalls,
+            },
+        })),
+    },
     // AC10 logs
     {
         id: 'TC-6.1',

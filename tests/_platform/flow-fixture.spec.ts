@@ -11,6 +11,7 @@ import {
     applyChanges,
     DROP,
     fill,
+    KnownGapReproduced,
     mergeHeaders,
     partialProblems,
     runCancellationCase,
@@ -292,6 +293,77 @@ test('a failing variant payee is reported with the variant evidence', async () =
     expect(evidence[0].response).toMatchObject({
         correlationId: 'pwt-correlation-v1',
     })
+})
+
+test('a known gap is confirmed only by its own wrong result', async () => {
+    const vin = 'PWT12345678901234'
+    const row: CancellationCase = {
+        id: 'TC-1.1',
+        title: 'Sample',
+        purpose: 'regression',
+        ac: 'AC04',
+        legacy: [],
+        knownGap: 'quote-http-400-reason',
+        tmis: {},
+        expect: {
+            outcome: 'error',
+            reasonCode: 'PROVIDER_QUOTE_ERROR',
+            message: 'VPP0030: Synthetic odometer',
+            cancelCallStatus: 'not_sent',
+            contract: { agreementNumber: 'PWT00001' },
+        },
+    }
+    const run = async (changes: Record<string, unknown>) => {
+        const { fixtures, evidence } = offlineCase(vin, (headers) => ({
+            ...cancelledBody(vin, headers['X-Correlation-ID']),
+            outcome: 'error',
+            cancelCallStatus: 'not_sent',
+            quote: null,
+            calculatedPayee: null,
+            refNumber: null,
+            ...changes,
+        }))
+        const error = await runCancellationCase(fixtures, row).catch(
+            (reason: unknown) => reason
+        )
+        expect(error).toBeInstanceOf(Error)
+        expect(evidence).toHaveLength(1)
+        return error as Error
+    }
+    const actual = {
+        reasonCode: 'PROVIDER_CLIENT_ERROR',
+        message: 'Token Authentication Failure (HTTP 400)',
+    }
+
+    const confirmed = await run(actual)
+    expect(confirmed).toBeInstanceOf(KnownGapReproduced)
+    expect((confirmed as KnownGapReproduced).gap).toBe('quote-http-400-reason')
+
+    const fixed = await run({
+        reasonCode: 'PROVIDER_QUOTE_ERROR',
+        message: 'VPP0030: Synthetic odometer',
+    })
+    expect(fixed).not.toBeInstanceOf(KnownGapReproduced)
+    expect(fixed.message).toContain(
+        'known gap quote-http-400-reason no longer reproduces: remove knownGap'
+    )
+
+    for (const changes of [
+        {
+            outcome: 'retry_later',
+            retryable: true,
+            reasonCode: 'PROVIDER_TEMPORARY_ERROR',
+            message: '503: Synthetic service unavailable',
+        },
+        // The gap's own result, with another expectation of the row broken.
+        { ...actual, contract: null },
+    ]) {
+        const other = await run(changes)
+        expect(other).not.toBeInstanceOf(KnownGapReproduced)
+        expect(other.message).toContain(
+            'fails for a reason other than known gap quote-http-400-reason'
+        )
+    }
 })
 
 test('a variant header change goes over the case headers, and only there', async () => {

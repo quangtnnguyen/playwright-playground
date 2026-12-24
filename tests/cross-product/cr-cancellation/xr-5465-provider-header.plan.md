@@ -83,6 +83,10 @@ An unusable configuration snapshot (check 3) is not produced here, for the same 
 
 **Request changes:** cancelReason `Prepaid`, X-Api-Provider `ALLSTATE`. **Expected:** 400 `General.Validation` listing `cancelReason`. **Variants:** no header and `''`, each returning the same response. A third variant also sets providerId `20000000000000009`. It still gets 400 `General.Validation` and not 404, because the schema check runs before the provider check.
 
+### TC-5.3 — Body that is not a JSON object is 400
+
+**Request:** no header, body `[]`. **Expected:** 400 `General.Validation`; no UAP call in the log. **Variants:** the bodies `"PWT text"` and `5`.
+
 ## 6. Logs
 
 The header value `PWT-XR5465-HEADER-VALUE` is searched for in the 300 most recent log rows, whatever their correlation ID.

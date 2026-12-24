@@ -248,7 +248,15 @@ export default class SummaryReporter implements Reporter {
                     final.status !== item.expectedStatus)
             ) {
                 classification = 'failed'
-                if (gap && final.status === 'passed')
+                if (
+                    gap &&
+                    (final.status === 'passed' ||
+                        (final.errors ?? []).some((error) =>
+                            error.message?.includes(
+                                `known gap ${gap.id} no longer reproduces`
+                            )
+                        ))
+                )
                     reproducedNoLonger.push(
                         `known gap ${gap.id} no longer reproduces: remove knownGap (${redact(item.title)})`
                     )
