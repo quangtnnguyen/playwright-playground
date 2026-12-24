@@ -170,9 +170,9 @@ T002 (P7). **Provider replies:** quote `httpError(500)`. **Expected:** quote fai
 
 **Provider replies:** quote `httpError(401, 'Token Authentication Failure')`. **Expected:** quote failure, `error`, `PROVIDER_AUTH_FAILURE`, message `Token Authentication Failure`.
 
-### TC-4.12 — Other 4xx is a client error
+### TC-4.12 — HTTP 404 with a TMIS error is a quote error
 
-**Provider replies:** quote `httpError(404, 'Synthetic not found')`. **Expected:** quote failure, `error`, `PROVIDER_CLIENT_ERROR`, message `Token Authentication Failure (HTTP 404)`.
+**Provider replies:** quote `httpError(404, 'Synthetic not found')`. **Expected:** quote failure, `error`, `PROVIDER_QUOTE_ERROR`, message `404: Synthetic not found`. _Rewritten:_ since XR-5540 a 4xx answer returns TMIS's error; legacy expected `PROVIDER_CLIENT_ERROR`, which a 4xx without an error still returns (`xr-5540-quote-4xx` section 2).
 
 ### TC-4.13 — Token failure is retry later
 
@@ -198,7 +198,7 @@ T002 (P7). **Provider replies:** quote `success: true` without refund, fee, or o
 
 **Provider replies:** quote HTTP 400 with one error, `Cancel date is before purchase date`, and no code. **Expected:** quote failure, `error`, `PROVIDER_QUOTE_ERROR`, message `Cancel date is before purchase date`.
 
-_Known gap_ `quote-http-400-reason`: the service returns `PROVIDER_CLIENT_ERROR` with `Token Authentication Failure (HTTP 400)`. AC 4 asks for the quote error because its first matching row wins, and "other HTTP 4xx" only catches what no earlier row matched. Legacy ER showed TMIS's reason (V2-005).
+AC 4 asks for the quote error because its first matching row wins, and "other HTTP 4xx" only catches what no earlier row matched (XR-5540). Legacy ER showed TMIS's reason (V2-005).
 
 ### TC-4.19 — T001 error 400 not inforce is a quote error
 
@@ -220,19 +220,13 @@ T002 (P7). **Provider replies:** quote `httpError(503, 'Synthetic service unavai
 
 **Provider replies:** quote HTTP 400 with the error `VPP0030 Synthetic odometer` and no `success` key. **Expected:** quote failure, `error`, `PROVIDER_QUOTE_ERROR`, message `VPP0030: Synthetic odometer`.
 
-_Known gap_ `quote-http-400-reason`, as TC-4.18.
-
 ### TC-4.24 — HTTP 400 with success false and a coded error is a quote error
 
 **Provider replies:** as TC-4.23, with `success: false`. **Expected:** as TC-4.23.
 
-_Known gap_ `quote-http-400-reason`, as TC-4.18.
-
 ### TC-4.25 — T002 HTTP 400 with a coded TMIS error is a quote error
 
 Mazda provider, T002 (P7). **Provider replies:** as TC-4.23. **Expected:** as TC-4.23.
-
-_Known gap_ `quote-http-400-reason`, as TC-4.18.
 
 ### TC-4.26 — T001 error 18 without quote values is retry tomorrow
 

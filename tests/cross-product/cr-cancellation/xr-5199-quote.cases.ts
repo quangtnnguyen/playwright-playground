@@ -634,15 +634,17 @@ export const rows: readonly CancellationCase[] = [
     },
     {
         id: 'TC-4.12',
-        title: 'Other 4xx is a client error',
+        title: 'HTTP 404 with a TMIS error is a quote error',
         purpose: 'regression',
         ac: 'AC04',
         legacy: 'XR-5199-AC04-quote-other-4xx-is-client-error',
+        rewritten:
+            "XR-5540: a 4xx quote answer returns TMIS's error; legacy expected PROVIDER_CLIENT_ERROR",
         tmis: { quote: httpError(404, 'Synthetic not found') },
         expect: quoteFailure({
             outcome: 'error',
-            reasonCode: 'PROVIDER_CLIENT_ERROR',
-            message: 'Token Authentication Failure (HTTP 404)',
+            reasonCode: 'PROVIDER_QUOTE_ERROR',
+            message: '404: Synthetic not found',
         }),
     },
     {
@@ -731,7 +733,6 @@ export const rows: readonly CancellationCase[] = [
         purpose: 'regression',
         ac: 'AC04',
         legacy: [],
-        knownGap: 'quote-http-400-reason',
         tmis: {
             quote: raw(
                 JSON.stringify({
@@ -813,7 +814,6 @@ export const rows: readonly CancellationCase[] = [
         purpose: 'regression',
         ac: 'AC04',
         legacy: [],
-        knownGap: 'quote-http-400-reason',
         tmis: {
             quote: reply(
                 { errors: errorList('VPP0030', 'Synthetic odometer') },
@@ -832,7 +832,6 @@ export const rows: readonly CancellationCase[] = [
         purpose: 'regression',
         ac: 'AC04',
         legacy: [],
-        knownGap: 'quote-http-400-reason',
         tmis: {
             quote: reply(
                 {
@@ -856,7 +855,6 @@ export const rows: readonly CancellationCase[] = [
         legacy: [],
         request: { providerId: MAZDA_PROVIDER },
         requires: ['P7'],
-        knownGap: 'quote-http-400-reason',
         tmis: {
             quote: reply(
                 { errors: errorList('VPP0030', 'Synthetic odometer') },

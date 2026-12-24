@@ -17,15 +17,6 @@ export interface KnownGap {
  * resolution-text) no longer reproduce on the current stack and were removed.
  */
 export const knownGaps = {
-    'quote-http-400-reason': {
-        description:
-            'a quote HTTP 400 with a TMIS error that has no row of its own returns PROVIDER_CLIENT_ERROR and "Token Authentication Failure (HTTP 400)" instead of PROVIDER_QUOTE_ERROR and TMIS\'s reason',
-        actual: {
-            outcome: 'error',
-            reasonCode: 'PROVIDER_CLIENT_ERROR',
-            message: 'Token Authentication Failure (HTTP 400)',
-        },
-    },
     'invalid-refund-percentage': {
         description:
             'a quote with a refund percentage below 0 or above 100 is cancelled instead of ending in an error before the cancel',
