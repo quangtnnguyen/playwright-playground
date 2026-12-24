@@ -5,7 +5,7 @@ import type { CancellationCase } from '../cross-product/cr-cancellation/case-tab
 
 const directory = path.resolve('tests', 'cross-product', 'cr-cancellation')
 
-/** Number of acceptance criteria per ticket; for XR-5490 and XR-5512, of suite sections. */
+/** Number of acceptance criteria per ticket; for XR-5490, XR-5512 and XR-5540, of suite sections. */
 const CRITERIA: Record<string, number> = {
     'XR-5197': 13,
     'XR-5198': 14,
@@ -16,6 +16,7 @@ const CRITERIA: Record<string, number> = {
     'XR-5465': 12,
     'XR-5490': 3,
     'XR-5512': 6,
+    'XR-5540': 7,
 }
 const WITH_CASES = [
     'covered',

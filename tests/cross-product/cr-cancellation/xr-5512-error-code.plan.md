@@ -17,13 +17,13 @@ Every case uses a fresh synthetic VIN and correlation ID and checks the response
 
 ## Covered by other suites
 
-| Reason or text                                               | Case                                                                |
-| ------------------------------------------------------------ | ------------------------------------------------------------------- |
-| `NO_CONTRACT_FOUND`, coded and fallback                      | `xr-5198-search` TC-8.1, TC-8.2                                     |
-| `PROVIDER_SEARCH_ERROR`, coded and fallback                  | `xr-5198-search` TC-8.4 to TC-8.6                                   |
-| `PROVIDER_QUOTE_ERROR`                                       | `xr-5199-quote` TC-4.4 to TC-4.6, TC-4.15, TC-4.16                  |
-| `PROVIDER_QUOTE_RETRY_24_HOURS`, coded and fallback          | `xr-5199-quote` TC-4.1 to TC-4.3, TC-4.14                           |
-| `PROVIDER_AUTH_FAILURE`, `PROVIDER_CLIENT_ERROR` fixed texts | `xr-5198-search` TC-10.1, TC-10.2; `xr-5199-quote` TC-4.11, TC-4.12 |
+| Reason or text                                               | Case                                                                                      |
+| ------------------------------------------------------------ | ----------------------------------------------------------------------------------------- |
+| `NO_CONTRACT_FOUND`, coded and fallback                      | `xr-5198-search` TC-8.1, TC-8.2                                                           |
+| `PROVIDER_SEARCH_ERROR`, coded and fallback                  | `xr-5198-search` TC-8.4 to TC-8.6                                                         |
+| `PROVIDER_QUOTE_ERROR`                                       | `xr-5199-quote` TC-4.4 to TC-4.6, TC-4.15, TC-4.16                                        |
+| `PROVIDER_QUOTE_RETRY_24_HOURS`, coded and fallback          | `xr-5199-quote` TC-4.1 to TC-4.3, TC-4.14                                                 |
+| `PROVIDER_AUTH_FAILURE`, `PROVIDER_CLIENT_ERROR` fixed texts | `xr-5198-search` TC-10.1, TC-10.2; `xr-5199-quote` TC-4.11; `xr-5540-quote-4xx` section 2 |
 
 `UAP_ERROR` and `PROVIDER_TOKEN_FAILURE` texts are not compared end to end; the service's unit tests cover them. UAP's own error on a search is TC-5.7.
 
