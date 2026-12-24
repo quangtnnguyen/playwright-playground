@@ -9,6 +9,7 @@ import type { TmisReply } from '@simulator/tmis/replies'
 import type { ScenarioSpec } from '@simulator/tmis/scenarios'
 import { knownGaps, type KnownGapId } from './known-gaps'
 import {
+    KnownGapReproduced,
     CASE_VIN,
     CORRELATION,
     DROP,
@@ -34,6 +35,7 @@ export type LocalHook =
     | 'token-fault-quote'
     | 'token-fault-cancel'
     | 'uap-reject-cancel'
+    | 'uap-error-search'
     | 'voided-search'
 
 type PartyChanges = {
@@ -41,7 +43,7 @@ type PartyChanges = {
 }
 
 /** Changes to `cancellationRequest(vin)`; `DROP` removes the key. */
-export type RequestChanges = {
+export type RequestChanges = { vin?: Drop } & {
     [K in Exclude<keyof CancellationRequest, 'vin'>]?:
         | (CancellationRequest[K] extends CancellationParty
               ? PartyChanges | (K extends 'dealer' ? null : never)
@@ -90,6 +92,8 @@ export interface ExpectedOutcome {
     searchBody?: PartialMatch
     quoteBody?: PartialMatch
     cancelBody?: PartialMatch
+    /** `quoteBody` and `cancelBody` list every field: an extra one fails the case. */
+    exactBodies?: true
     /** PartialMatch match on every recorded call; `authorization` compares presence only. */
     headers?: Record<string, string | boolean>
     /** Contracts Routing local log entries for the correlation ID. */
@@ -111,6 +115,8 @@ export interface ExpectedOutcome {
 export interface CaseVariant {
     label: string
     request: RequestChanges
+    /** As `rawBody` of a case. */
+    rawBody?: unknown
     /** Changes over the case's headers; `DROP` omits the header. */
     headers?: Pick<HeaderChanges, 'X-Api-Provider'>
     expect: {
@@ -140,6 +146,8 @@ export interface CancellationCase {
     /** Exact legacy request name(s), without `.request.yaml`. */
     legacy: string | readonly string[]
     request?: RequestChanges
+    /** Sent as it is in place of the request body, for a body that is not an object. */
+    rawBody?: unknown
     headers?: HeaderChanges
     hook?: LocalHook
     tmis: ScenarioSpec | 'not-reached'
@@ -221,6 +229,10 @@ export function validateRows(
             throw new Error(`${row.id}: hook and 'not-reached' are exclusive`)
         if (row.knownGap && !(row.knownGap in knownGaps))
             throw new Error(`${row.id}: unknown known gap ${row.knownGap}`)
+        if (row.knownGap && row.variants?.length)
+            throw new Error(
+                `${row.id}: a known gap describes one response; give each variant its own row`
+            )
     }
 }
 
@@ -242,8 +254,8 @@ export const test = base.extend<{
         },
         use
     ) => {
-        await use((row) =>
-            runCancellationCase(
+        await use(async (row) => {
+            await runCancellationCase(
                 {
                     flowPreflight,
                     liveRouteProbe,
@@ -257,16 +269,18 @@ export const test = base.extend<{
                     attachFlowEvidence,
                 },
                 row
-            )
-        )
+            ).catch((error: unknown) => {
+                // Only a confirmed gap is an expected failure; every other error stays a failure.
+                if (error instanceof KnownGapReproduced)
+                    base.fail(
+                        true,
+                        `known gap ${error.gap}: ${knownGaps[error.gap].description}`
+                    )
+                throw error
+            })
+        })
     },
 })
-
-/** Applies the known-gap expectation of a row: an expected failure naming the gap. */
-export function expectKnownGap(id: KnownGapId | undefined): void {
-    if (!id) return
-    test.fail(true, `known gap ${id}: ${knownGaps[id]}`)
-}
 
 /**
  * One `test.describe('<n>. <title>')` per section, in numeric order, and one test per row titled
@@ -297,14 +311,13 @@ export function defineCaseTests(
                                 ? [
                                       {
                                           type: 'known-gap',
-                                          description: `${row.knownGap}: ${knownGaps[row.knownGap]}`,
+                                          description: `${row.knownGap}: ${knownGaps[row.knownGap].description}`,
                                       },
                                   ]
                                 : [],
                         },
                         async ({ runCancellationCase }) => {
                             if (isTiming(row)) test.slow()
-                            expectKnownGap(row.knownGap)
                             await runCancellationCase(row)
                         }
                     )

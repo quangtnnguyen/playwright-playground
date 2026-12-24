@@ -333,7 +333,11 @@ test('known gaps are counted apart from passes and a fixed gap fails', async () 
             annotations,
         })
         const fixed = item('TC-5.2', project, {
-            expectedStatus: 'failed',
+            outcome: 'unexpected',
+            tags,
+            annotations,
+        })
+        const otherwiseBroken = item('TC-5.3', project, {
             outcome: 'unexpected',
             tags,
             annotations,
@@ -341,15 +345,35 @@ test('known gaps are counted apart from passes and a fixed gap fails', async () 
         const skipped = item('TC-1.1', project, { tags })
         const passed = item('TC-1.2', project, { tags })
         const reporter = new SummaryReporter({ outputDir: dir })
-        start(reporter, [project], [gap, fixed, skipped, passed])
-        for (const [test, status, extra] of [
-            [gap, 'failed', []],
-            [fixed, 'passed', []],
-            [skipped, 'skipped', [{ type: 'bypass', description: 'bypass' }]],
-            [passed, 'passed', []],
+        start(
+            reporter,
+            [project],
+            [gap, fixed, otherwiseBroken, skipped, passed]
+        )
+        for (const [test, status, extra, message] of [
+            [gap, 'failed', [], 'reasonCode'],
+            [
+                fixed,
+                'failed',
+                [],
+                'known gap uap-error-reserved no longer reproduces: remove knownGap',
+            ],
+            [
+                otherwiseBroken,
+                'failed',
+                [],
+                'the case fails for a reason other than known gap uap-error-reserved',
+            ],
+            [
+                skipped,
+                'skipped',
+                [{ type: 'bypass', description: 'bypass' }],
+                undefined,
+            ],
+            [passed, 'passed', [], undefined],
         ] as const) {
             reporter.onTestBegin(test)
-            reporter.onTestEnd(test, attempt(status, [...extra]))
+            reporter.onTestEnd(test, attempt(status, [...extra], message))
         }
         await reporter.onEnd(result('failed'))
         const summary = readSummary(dir)
@@ -358,7 +382,7 @@ test('known gaps are counted apart from passes and a fixed gap fails', async () 
         )
         expect(flow).toMatchObject({
             passed: 1,
-            failed: 1,
+            failed: 2,
             skipped: 1,
             knownGap: 1,
         })
@@ -372,6 +396,7 @@ test('known gaps are counted apart from passes and a fixed gap fails', async () 
         expect(lines).toContain(
             'known gap uap-error-reserved no longer reproduces: remove knownGap (TC-5.2)'
         )
+        expect(summary.knownGapsNoLongerReproducing).toHaveLength(1)
         expect(lines).toContain('not a full pass: 1 skipped, 1 known gap(s)')
         expect(lines).toContain(
             'product / layer | pass | fail | skip | blocked | known gap | not run'

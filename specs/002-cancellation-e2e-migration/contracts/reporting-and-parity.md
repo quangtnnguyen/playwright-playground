@@ -7,12 +7,12 @@ Covers FR-001, FR-008, FR-017, SC-001, SC-003, SC-007; research R9, R10.
 - New classification `knownGap`: a case whose `expectedStatus` is `failed`, whose final status is `failed`, and which carries a `known-gap` annotation. It is counted in its own column (`known gap`), listed per gap ID with its description, and never counted as `passed`.
 - Table header becomes `product / layer | pass | fail | skip | blocked | known gap | not run`.
 - A run with known gaps exits as it would without them but MUST print `not a full pass: <n> known gap(s)` (same rule as skips).
-- A `test.fail` case that passes is `failed` (Playwright `unexpected`), with the message `known gap <id> no longer reproduces: remove knownGap`.
+- The case runner marks the failure as expected only after it confirms the gap's recorded `actual` result. A case that now meets its expectation is `failed`, with the message `known gap <id> no longer reproduces: remove knownGap`; a case that breaks in any other way is `failed` too.
 - `tests/_platform/reporter.spec.ts` covers the new classification.
 
 ## Known gap registry
 
-`tests/cross-product/cr-cancellation/known-gaps.ts` — literal map `KnownGapId → description`. The registry is empty: the three gaps carried over from the legacy suite no longer reproduce on the current stack (verified by the full run and the parity run) and were removed. They were:
+`tests/cross-product/cr-cancellation/known-gaps.ts` — literal map `KnownGapId → { description, actual }`, where `actual` is the wrong result returned today, laid over the row's `expect`. The three gaps carried over from the legacy suite no longer reproduce on the current stack (verified by the full run and the parity run) and were removed. They were:
 
 | ID                   | Description                                                            |
 | -------------------- | ---------------------------------------------------------------------- |

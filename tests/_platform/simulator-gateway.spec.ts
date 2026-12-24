@@ -3,18 +3,33 @@ import type { AddressInfo } from 'net'
 import path from 'path'
 import { test, expect } from '@fixtures'
 
-const { createGatewayHandler, createFaultHandler, MAX_DELAY_MS } = require(
-    path.resolve('simulator', 'gateway.cjs')
-) as {
+const {
+    createGatewayHandler,
+    createFaultHandler,
+    createTokenFaults,
+    MAX_DELAY_MS,
+    TOKEN_FAULT_TTL_MS,
+} = require(path.resolve('simulator', 'gateway.cjs')) as {
     createGatewayHandler(options: {
         backendUrl: string
         clientId?: string
         clientSecret?: string
         providers?: Provider[]
         allowAdmin: boolean
+        tokenFaults?: TokenFaults
     }): RequestListener
-    createFaultHandler(routes?: Provider[]): RequestListener
+    createFaultHandler(
+        routes?: Provider[],
+        tokenFaults?: TokenFaults
+    ): RequestListener
+    createTokenFaults(now?: () => number): TokenFaults
     MAX_DELAY_MS: number
+    TOKEN_FAULT_TTL_MS: number
+}
+
+interface TokenFaults {
+    set(id: string, status: number): number
+    answer(id: string): number
 }
 
 interface Provider {
@@ -333,6 +348,63 @@ test('fault listener refuses tokens and exposes no other route', async () => {
     } finally {
         await close(listener)
     }
+})
+
+test('admin listener switches the fault listener to 503 and back', async () => {
+    const tokenFaults = createTokenFaults()
+    const options = { backendUrl: 'http://127.0.0.1:1', tokenFaults }
+    const admin = createServer(
+        createGatewayHandler({ ...options, allowAdmin: true })
+    )
+    const open = createServer(
+        createGatewayHandler({ ...options, allowAdmin: false })
+    )
+    const faults = createServer(createFaultHandler(undefined, tokenFaults))
+    const adminUrl = await listen(admin)
+    const openUrl = await listen(open)
+    const faultUrl = await listen(faults)
+    const change = (url: string, provider: string, status: number) =>
+        fetch(`${url}/__pwt/token-fault`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ provider, status }),
+        })
+    const token = async () => {
+        const response = await fetch(`${faultUrl}/tmis-token-fault`, {
+            method: 'POST',
+        })
+        return { status: response.status, body: await response.json() }
+    }
+    try {
+        expect((await change(openUrl, 'tmis', 503)).status).toBe(404)
+        expect((await change(adminUrl, 'other', 503)).status).toBe(404)
+        expect((await change(adminUrl, 'tmis', 200)).status).toBe(400)
+        expect((await token()).status).toBe(401)
+        const armed = await change(adminUrl, 'tmis', 503)
+        expect(await armed.json()).toEqual({ served: 0 })
+        expect(await token()).toEqual({
+            status: 503,
+            body: { errors: [{ code: '503', message: 'Service Unavailable' }] },
+        })
+        const restored = await change(adminUrl, 'tmis', 401)
+        expect(await restored.json()).toEqual({ served: 1 })
+        expect((await token()).status).toBe(401)
+    } finally {
+        for (const server of [admin, open, faults]) {
+            server.closeAllConnections()
+            await close(server)
+        }
+    }
+})
+
+test('a switched token fault expires by itself', () => {
+    let now = 0
+    const faults = createTokenFaults(() => now)
+    faults.set('tmis', 503)
+    now = TOKEN_FAULT_TTL_MS - 1
+    expect(faults.answer('tmis')).toBe(503)
+    now = TOKEN_FAULT_TTL_MS
+    expect(faults.answer('tmis')).toBe(401)
 })
 
 test('gateway serves several providers from one route table, each with its own credentials', async () => {

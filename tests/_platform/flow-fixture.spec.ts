@@ -11,6 +11,7 @@ import {
     applyChanges,
     DROP,
     fill,
+    KnownGapReproduced,
     mergeHeaders,
     partialProblems,
     runCancellationCase,
@@ -221,11 +222,13 @@ function cancelledBody(vin: string, correlationId: string) {
 
 /**
  * Offline case fixtures: every POST answers `respond(headers)` (default `cancelledBody`), every
- * posted header set is kept in `posted`, and evidence attachments are kept in `evidence`.
+ * posted header set is kept in `posted`, and evidence attachments are kept in `evidence`. The
+ * simulator recorded one call for each of `operations`.
  */
 function offlineCase(
     vin: string,
-    respond?: (headers: Record<string, string>) => unknown
+    respond?: (headers: Record<string, string>) => unknown,
+    operations: readonly string[] = []
 ) {
     const posted: Array<Record<string, string>> = []
     const evidence: Array<{ response: unknown; correlationId: string }> = []
@@ -253,7 +256,14 @@ function offlineCase(
         flowPreflight: async () => {},
         liveRouteProbe: async () => {},
         tmisScenario: async () => ({ vin, stubIds: [] }),
-        tmisSimulator: { calls: async () => [] },
+        tmisSimulator: {
+            calls: async () =>
+                operations.map((operation) => ({
+                    operation,
+                    body: {},
+                    headers: { 'x-upstream-trace-id': 'pwt-correlation' },
+                })),
+        },
         correlationId: 'pwt-correlation',
         surfaceContext: async () => context,
         skipStubMode: () => {},
@@ -292,6 +302,87 @@ test('a failing variant payee is reported with the variant evidence', async () =
     expect(evidence[0].response).toMatchObject({
         correlationId: 'pwt-correlation-v1',
     })
+})
+
+test('a known gap is confirmed only by its own wrong result', async () => {
+    const vin = 'PWT12345678901234'
+    const row: CancellationCase = {
+        id: 'TC-1.1',
+        title: 'Sample',
+        purpose: 'regression',
+        ac: 'AC04',
+        legacy: [],
+        knownGap: 'invalid-refund-percentage',
+        tmis: {},
+        expect: {
+            outcome: 'error',
+            reasonCode: 'PROVIDER_QUOTE_ERROR',
+            cancelCallStatus: 'not_sent',
+            contract: { agreementNumber: 'PWT00001' },
+            calls: { search: 1, quote: 1, cancel: 0 },
+        },
+    }
+    const run = async (
+        changes: Record<string, unknown>,
+        operations: readonly string[]
+    ) => {
+        const { fixtures, evidence } = offlineCase(
+            vin,
+            (headers) => ({
+                ...cancelledBody(vin, headers['X-Correlation-ID']),
+                ...changes,
+            }),
+            operations
+        )
+        const error = await runCancellationCase(fixtures, row).catch(
+            (reason: unknown) => reason
+        )
+        expect(error).toBeInstanceOf(Error)
+        expect(evidence).toHaveLength(1)
+        return error as Error
+    }
+    const cancelled = ['search', 'quote', 'cancel']
+    const notCancelled = ['search', 'quote']
+    const quoteError = {
+        outcome: 'error',
+        reasonCode: 'PROVIDER_QUOTE_ERROR',
+        message: 'VPP0030: Synthetic odometer',
+        cancelCallStatus: 'not_sent',
+        quote: null,
+        calculatedPayee: null,
+        refNumber: null,
+    }
+
+    const confirmed = await run({}, cancelled)
+    expect(confirmed).toBeInstanceOf(KnownGapReproduced)
+    expect((confirmed as KnownGapReproduced).gap).toBe(
+        'invalid-refund-percentage'
+    )
+
+    const fixed = await run(quoteError, notCancelled)
+    expect(fixed).not.toBeInstanceOf(KnownGapReproduced)
+    expect(fixed.message).toContain(
+        'known gap invalid-refund-percentage no longer reproduces: remove knownGap'
+    )
+
+    const temporary = {
+        ...quoteError,
+        outcome: 'retry_later',
+        retryable: true,
+        reasonCode: 'PROVIDER_TEMPORARY_ERROR',
+        message: '503: Synthetic service unavailable',
+    }
+    for (const [changes, operations] of [
+        [temporary, notCancelled],
+        // The gap's own result, with another expectation of the row broken.
+        [{ contract: null }, cancelled],
+    ] as const) {
+        const other = await run(changes, operations)
+        expect(other).not.toBeInstanceOf(KnownGapReproduced)
+        expect(other.message).toContain(
+            'fails for a reason other than known gap invalid-refund-percentage'
+        )
+    }
 })
 
 test('a variant header change goes over the case headers, and only there', async () => {

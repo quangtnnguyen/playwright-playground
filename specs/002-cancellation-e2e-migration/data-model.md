@@ -20,7 +20,7 @@ File: `tests/cross-product/cr-cancellation/<suite>.cases.ts`. Type: `tests/cross
 | `tmis`       | `ScenarioSpec \| 'not-reached'`            | `'not-reached'`: register nothing, assert zero calls (validation rows)                                  |
 | `expect`     | `ExpectedOutcome`                          | See §5                                                                                                  |
 | `requires?`  | `('P7' \| 'P8' \| 'P9')[]`                 | Case prerequisites checked before the business request                                                  |
-| `knownGap?`  | `KnownGapId`                               | Applies `test.fail` + `known-gap` annotation                                                            |
+| `knownGap?`  | `KnownGapId`                               | `known-gap` annotation; expected failure only when the gap's `actual` result is confirmed               |
 | `auth?`      | `'missing-token' \| 'token-without-scope'` | Adds `@auth`; `requireRealAuth('contracts-routing.api')`                                                |
 | `rewritten?` | string                                     | Why an expectation differs from legacy because of repository data (FR-022)                              |
 

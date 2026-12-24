@@ -32,7 +32,7 @@ Every case uses a fresh synthetic VIN and correlation ID and checks the response
 
 ## 6. Required and nullable fields
 
-Validation failures below are 400 `General.Validation` naming the listed fields, with no provider call.
+Validation failures below are 400 `General.Validation` naming the listed fields, with no provider call. `errors` is a list of `{ errorCode: '400', errorDescription }` entries (OpenAPI v1.17); the field is the quoted path at the start of `errorDescription`. Every other 4xx has `errors: null`.
 
 ### TC-6.1 — Missing required fields are all listed
 
@@ -50,6 +50,10 @@ Validation failures below are 400 `General.Validation` naming the listed fields,
 
 **Request changes:** retailCost, contractDate, cancelOdometer null. **Expected:** 200 `cancelled`.
 
+### TC-6.5 — Missing VIN, contract date, and odometer are all listed
+
+**Request changes:** no `vin`, `contractDate` or `cancelOdometer` key. **Expected:** 400 `General.Validation` listing all three. The last two may be null, but the key must be present.
+
 ## 7. Provider header
 
 Since XR-5465 the service takes the integration from `providerId` and ignores `X-Api-Provider`; the legacy requests expected 400 `Provider.Unsupported`. The full XR-5465 coverage is `xr-5465-provider-header`.
@@ -66,7 +70,7 @@ Since XR-5465 the service takes the integration from `providerId` and ignores `X
 
 ### TC-8.1 — Every known cancel reason is accepted
 
-**Request changes:** reason Repossession. **Expected:** 200. **Variants:** Payoff, Total Loss, Customer Request, Other, Charge Off, Abandon, and Lien Loss are each accepted (200).
+**Request changes:** reason Repossession. **Expected:** `cancelled`, `CANCEL_CASE_CREATED`, `sent_succeeded`, one search, quote and cancel. **Variants:** Payoff, Total Loss, Customer Request, Other, Charge Off, Abandon, and Lien Loss, each with the same result. (HTTP 200 alone is also the status of an `error` outcome.)
 
 ### TC-8.2 — Unknown cancel reason is rejected
 
@@ -104,17 +108,21 @@ Since XR-5465 the service takes the integration from `providerId` and ignores `X
 
 ### TC-9.5 — Cancel date equal to the contract date is accepted
 
-**Request changes:** lenderCancelDate 2024-01-15. **Expected:** 200.
+**Request changes:** lenderCancelDate 2024-01-15. **Expected:** `cancelled`, `CANCEL_CASE_CREATED`, `sent_succeeded`, one search, quote and cancel.
 
 ### TC-9.6 — Future cancel date is accepted
 
-**Request changes:** lenderCancelDate 2027-06-01. **Expected:** 200.
+**Request changes:** lenderCancelDate 2027-06-01. **Expected:** as TC-9.5.
+
+### TC-9.7 — Bad contract date format is rejected
+
+**Request changes:** contractDate `2024/01/15`. **Expected:** 400 `General.Validation` listing `contractDate`.
 
 ## 10. Correlation ID
 
 ### TC-10.1 — Missing correlation ID is generated
 
-**Request changes:** no X-Correlation-ID header. **Expected:** 200; a non-empty correlation ID is generated, returned in the body, and echoed in the header.
+**Request changes:** no X-Correlation-ID header. **Expected:** `cancelled`; a non-empty correlation ID is generated, returned in the body, and echoed in the header.
 
 ### TC-10.2 — Empty correlation ID is generated
 
@@ -122,7 +130,7 @@ Since XR-5465 the service takes the integration from `providerId` and ignores `X
 
 ### TC-10.3 — Supplied correlation ID is echoed
 
-**Request changes:** X-Correlation-ID `ER-00000000-0000-4000-8000-000000005197`. **Expected:** 200; body and header carry that ID.
+**Request changes:** X-Correlation-ID `ER-00000000-0000-4000-8000-000000005197`. **Expected:** `cancelled`; body and header carry that ID.
 
 ## 11. Routing
 

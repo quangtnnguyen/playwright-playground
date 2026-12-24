@@ -31,9 +31,37 @@ import {
     getTransformers,
 } from '@products/transformer/api'
 import {
+    assertCancellationError,
     getLocalConfig,
     postCancellation,
 } from '@products/contracts-routing/api'
+
+test('cancellation errors are a list of coded entries, or null', () => {
+    const entry = (errorDescription: string, errorCode = '400') => ({
+        errorCode,
+        errorDescription,
+    })
+    const check = (
+        errors: unknown,
+        expected: string[] | Record<string, string[]>,
+        title = 'General.Validation'
+    ) =>
+        assertCancellationError(
+            { type: 'about:blank', title, status: 400, detail: null, errors },
+            { status: 400, errors: expected }
+        )
+    const city = "'dealer.city': Input should be a valid string"
+    const list = [entry("'customer' is required."), entry(city)]
+    expect(() => check(list, ['customer', 'dealer.city'])).not.toThrow()
+    expect(() => check(list, { 'dealer.city': [city] })).not.toThrow()
+    expect(() => check(null, [], 'Provider.NotFound')).not.toThrow()
+    expect(() => check(list, ['dealer'])).toThrow()
+    expect(() => check(list, { customer: ['other'] })).toThrow()
+    expect(() => check({ customer: ['old shape'] }, ['customer'])).toThrow()
+    expect(() => check([], [])).toThrow()
+    expect(() => check([entry(city, '422')], ['dealer.city'])).toThrow()
+    expect(() => check(list, [], 'Provider.NotFound')).toThrow()
+})
 
 test('typed mutations refuse data changes before issuing requests', async () => {
     let requests = 0
