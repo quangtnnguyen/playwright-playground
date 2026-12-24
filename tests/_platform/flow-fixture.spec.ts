@@ -312,14 +312,16 @@ test('a known gap is confirmed only by its own wrong result', async () => {
         purpose: 'regression',
         ac: 'AC04',
         legacy: [],
-        knownGap: 'invalid-refund-percentage',
+        knownGap: 'search-without-success',
         tmis: {},
         expect: {
             outcome: 'error',
-            reasonCode: 'PROVIDER_QUOTE_ERROR',
+            reasonCode: 'PROVIDER_SEARCH_ERROR',
             cancelCallStatus: 'not_sent',
-            contract: { agreementNumber: 'PWT00001' },
-            calls: { search: 1, quote: 1, cancel: 0 },
+            retryable: false,
+            contract: null,
+            quote: null,
+            calls: { search: 1, quote: 0, cancel: 0 },
         },
     }
     const run = async (
@@ -342,12 +344,13 @@ test('a known gap is confirmed only by its own wrong result', async () => {
         return error as Error
     }
     const cancelled = ['search', 'quote', 'cancel']
-    const notCancelled = ['search', 'quote']
-    const quoteError = {
+    const notCancelled = ['search']
+    const searchError = {
         outcome: 'error',
-        reasonCode: 'PROVIDER_QUOTE_ERROR',
-        message: 'VPP0030: Synthetic odometer',
+        reasonCode: 'PROVIDER_SEARCH_ERROR',
+        message: 'Unknown Error from TMIS',
         cancelCallStatus: 'not_sent',
+        contract: null,
         quote: null,
         calculatedPayee: null,
         refNumber: null,
@@ -355,18 +358,16 @@ test('a known gap is confirmed only by its own wrong result', async () => {
 
     const confirmed = await run({}, cancelled)
     expect(confirmed).toBeInstanceOf(KnownGapReproduced)
-    expect((confirmed as KnownGapReproduced).gap).toBe(
-        'invalid-refund-percentage'
-    )
+    expect((confirmed as KnownGapReproduced).gap).toBe('search-without-success')
 
-    const fixed = await run(quoteError, notCancelled)
+    const fixed = await run(searchError, notCancelled)
     expect(fixed).not.toBeInstanceOf(KnownGapReproduced)
     expect(fixed.message).toContain(
-        'known gap invalid-refund-percentage no longer reproduces: remove knownGap'
+        'known gap search-without-success no longer reproduces: remove knownGap'
     )
 
     const temporary = {
-        ...quoteError,
+        ...searchError,
         outcome: 'retry_later',
         retryable: true,
         reasonCode: 'PROVIDER_TEMPORARY_ERROR',
@@ -375,12 +376,12 @@ test('a known gap is confirmed only by its own wrong result', async () => {
     for (const [changes, operations] of [
         [temporary, notCancelled],
         // The gap's own result, with another expectation of the row broken.
-        [{ contract: null }, cancelled],
+        [{ retryable: true }, cancelled],
     ] as const) {
         const other = await run(changes, operations)
         expect(other).not.toBeInstanceOf(KnownGapReproduced)
         expect(other.message).toContain(
-            'fails for a reason other than known gap invalid-refund-percentage'
+            'fails for a reason other than known gap search-without-success'
         )
     }
 })

@@ -110,15 +110,13 @@ No cases: the minimum comes from configuration (out of scope, see `traceability.
 
 ### TC-3.7 — Refund percentage above 100 stops before the cancel
 
-**Provider replies:** quote with `refundPercentage: 150`. **Expected:** `error`, `not_sent`, one quote and no cancel. The reason code and message are not agreed yet, so they are not checked.
+**Provider replies:** quote with `refundPercentage: 150`. **Expected:** `error`, `PROVIDER_QUOTE_ERROR`, `not_sent`, one quote and no cancel. The message is `The provider's refund percentage is outside 0 to 100`.
 
-_Known gap_ `invalid-refund-percentage`: the service checks only the status and the refund, so it cancels. The rule is the user's decision and follows legacy ER (TC-026); XR-5199 does not state it yet.
+The rule is the user's decision and follows legacy ER (TC-026); XR-5199 does not state it yet.
 
 ### TC-3.8 — Negative refund percentage stops before the cancel
 
 **Provider replies:** quote with `refundPercentage: -5`. **Expected:** as TC-3.7.
-
-_Known gap_ `invalid-refund-percentage`, as TC-3.7.
 
 ## 4. Quote failures by tenant
 

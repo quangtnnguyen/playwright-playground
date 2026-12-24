@@ -17,16 +17,6 @@ export interface KnownGap {
  * resolution-text) no longer reproduce on the current stack and were removed.
  */
 export const knownGaps = {
-    'invalid-refund-percentage': {
-        description:
-            'a quote with a refund percentage below 0 or above 100 is cancelled instead of ending in an error before the cancel',
-        actual: {
-            outcome: 'cancelled',
-            reasonCode: 'CANCEL_CASE_CREATED',
-            cancelCallStatus: 'sent_succeeded',
-            calls: { search: 1, quote: 1, cancel: 1 },
-        },
-    },
     'search-without-success': {
         description:
             'a search reply with agreements but no success key is accepted, so the contract is quoted and cancelled instead of ending in PROVIDER_SEARCH_ERROR',
