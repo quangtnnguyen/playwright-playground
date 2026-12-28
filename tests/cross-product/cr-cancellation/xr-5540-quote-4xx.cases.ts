@@ -13,6 +13,7 @@ export const sections = {
     3: '401, 408 and 429 keep their own reasons',
     4: 'The not-inforce rule in a 4xx quote answer',
     6: 'The search is unchanged',
+    7: 'The cancel is unchanged',
 } as const
 
 /** A quote failure: quoted once, never cancelled. */
@@ -45,6 +46,12 @@ function clientError(status: number): ExpectedOutcome {
 function coded(status: number): TmisReply {
     return reply({ errors: errorList('VPP0099', 'Sample error text') }, status)
 }
+
+/** Two TMIS errors: only the first may reach `message`. */
+const twoErrors = [
+    ...errorList('VPP0001', 'First entry'),
+    ...errorList('VPP0002', 'Second entry'),
+]
 
 export const rows: readonly CancellationCase[] = [
     // TMIS's reason replaces "Token Authentication Failure (HTTP <status>)"
@@ -97,6 +104,34 @@ export const rows: readonly CancellationCase[] = [
         legacy: [],
         tmis: { quote: reply({ errors: [{ code: 'VPP0099' }] }, 400) },
         expect: quoteError('Unknown Error from TMIS'),
+    },
+    {
+        id: 'TC-1.6',
+        title: 'HTTP 400 with two TMIS errors returns only the first',
+        purpose: 'regression',
+        ac: 'AC01',
+        legacy: [],
+        tmis: { quote: reply({ errors: twoErrors }, 400) },
+        expect: quoteError('VPP0001: First entry'),
+    },
+    {
+        id: 'TC-1.7',
+        title: 'HTTP 400 skips a first error without a text and its code',
+        purpose: 'regression',
+        ac: 'AC01',
+        legacy: [],
+        tmis: {
+            quote: reply(
+                {
+                    errors: [
+                        { code: 'VPP0001' },
+                        ...errorList('VPP0002', 'Second entry'),
+                    ],
+                },
+                400
+            ),
+        },
+        expect: quoteError('VPP0002: Second entry'),
     },
     // Only an error entry counts as TMIS's error
     {
@@ -166,6 +201,32 @@ export const rows: readonly CancellationCase[] = [
             message: 'VPP0099: Sample error text',
         }),
     },
+    {
+        id: 'TC-3.4',
+        title: 'HTTP 408 with two TMIS errors returns only the first',
+        purpose: 'regression',
+        ac: 'AC03',
+        legacy: [],
+        tmis: { quote: reply({ errors: twoErrors }, 408) },
+        expect: quoteFailure({
+            outcome: 'retry_later',
+            reasonCode: 'PROVIDER_TIMEOUT',
+            message: 'VPP0001: First entry',
+        }),
+    },
+    {
+        id: 'TC-3.5',
+        title: 'HTTP 429 with two TMIS errors returns only the first',
+        purpose: 'regression',
+        ac: 'AC03',
+        legacy: [],
+        tmis: { quote: reply({ errors: twoErrors }, 429) },
+        expect: quoteFailure({
+            outcome: 'retry_later',
+            reasonCode: 'PROVIDER_RATE_LIMITED',
+            message: 'VPP0001: First entry',
+        }),
+    },
     // Only T002 tries again tomorrow for this text
     {
         id: 'TC-4.1',
@@ -202,6 +263,31 @@ export const rows: readonly CancellationCase[] = [
         expect: quoteError('400: contract is not inforce'),
     },
     {
+        id: 'TC-4.3',
+        title: 'T002 HTTP 422 not inforce before another error is retry tomorrow',
+        purpose: 'regression',
+        ac: 'AC04',
+        legacy: [],
+        request: { providerId: MAZDA_PROVIDER },
+        requires: ['P7'],
+        tmis: {
+            quote: reply(
+                {
+                    errors: [
+                        ...errorList('400', 'contract is not inforce'),
+                        ...errorList('VPP0002', 'Second entry'),
+                    ],
+                },
+                422
+            ),
+        },
+        expect: quoteFailure({
+            outcome: 'retry_later',
+            reasonCode: 'PROVIDER_QUOTE_RETRY_24_HOURS',
+            message: '400: contract is not inforce',
+        }),
+    },
+    {
         id: 'TC-6.1',
         title: 'Search HTTP 400 with a TMIS error stays a client error',
         purpose: 'regression',
@@ -216,6 +302,57 @@ export const rows: readonly CancellationCase[] = [
             contract: null,
             quote: null,
             calls: { search: 1, quote: 0, cancel: 0 },
+        },
+    },
+    {
+        id: 'TC-6.2',
+        title: 'Search HTTP 400 with two TMIS errors stays a client error',
+        purpose: 'regression',
+        ac: 'AC06',
+        legacy: [],
+        tmis: { search: { firstPass: reply({ errors: twoErrors }, 400) } },
+        expect: {
+            outcome: 'error',
+            reasonCode: 'PROVIDER_CLIENT_ERROR',
+            message: 'Token Authentication Failure (HTTP 400)',
+            cancelCallStatus: 'not_sent',
+            contract: null,
+            quote: null,
+            calls: { search: 1, quote: 0, cancel: 0 },
+        },
+    },
+    {
+        id: 'TC-6.3',
+        title: 'Search HTTP 200 with two TMIS errors returns only the first',
+        purpose: 'regression',
+        ac: 'AC06',
+        legacy: [],
+        tmis: {
+            search: { firstPass: reply({ success: false, errors: twoErrors }) },
+        },
+        expect: {
+            outcome: 'error',
+            reasonCode: 'PROVIDER_SEARCH_ERROR',
+            message: 'VPP0001: First entry',
+            cancelCallStatus: 'not_sent',
+            contract: null,
+            quote: null,
+            calls: { search: 1, quote: 0, cancel: 0 },
+        },
+    },
+    {
+        id: 'TC-7.1',
+        title: 'Cancel HTTP 400 with two TMIS errors returns only the first',
+        purpose: 'regression',
+        ac: 'AC07',
+        legacy: [],
+        tmis: { cancel: reply({ errors: twoErrors }, 400) },
+        expect: {
+            outcome: 'cancel_failed',
+            reasonCode: 'CANCEL_CASE_REJECTED',
+            message: 'VPP0001: First entry',
+            cancelCallStatus: 'sent_failed',
+            calls: { search: 1, quote: 1, cancel: 1 },
         },
     },
 ]
