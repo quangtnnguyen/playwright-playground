@@ -110,22 +110,22 @@ All TMIS replies are synthetic, and the suite runs the local UAP transformers, w
 
 ## XR-5201
 
-| AC   | Requirement                             | Cases                                  | Coverage       | Note                                                                                     |
-| ---- | --------------------------------------- | -------------------------------------- | -------------- | ---------------------------------------------------------------------------------------- |
-| AC01 | Search, quote and cancel in order       | TC-1.1                                 | covered        |                                                                                          |
-| AC02 | A stop ends the call                    | TC-2.1 to TC-2.3                       | covered        |                                                                                          |
-| AC03 | Objects by outcome                      | TC-3.1                                 | covered        |                                                                                          |
-| AC04 | Resolution description                  | TC-4.1 to TC-4.8                       | covered        |                                                                                          |
-| AC05 | Correlation ID                          | TC-5.1, xr-5198-search TC-13.1         | covered        | TC-5.1 alone does not require a provider call                                            |
-| AC06 | Too little time for the cancel          | TC-6.1                                 | covered        |                                                                                          |
-| AC07 | Budget ends during the search or quote  | TC-6.2, TC-6.4                         | covered        |                                                                                          |
-| AC08 | Time runs out after the cancel started  | TC-6.3, TC-6.5, xr-5200-cancel TC-8.13 | covered        | a cancel starts only when its full timeout is left, so its own timeout always ends first |
-| AC09 | Timeouts are configuration              |                                        | not covered    | not a request outcome                                                                    |
-| AC10 | Latency in DEV                          |                                        | not covered    | not measurable locally                                                                   |
-| AC11 | Decision on the gateway timeout         |                                        | not covered    | a recorded decision                                                                      |
-| AC12 | One log entry per response, and metrics | TC-12.1                                | partly covered | the service emits no application metrics, so none can be checked                         |
-| AC13 | One contract per call                   |                                        | not covered    | a rule for the caller                                                                    |
-| AC14 | Unit tests and a DEV end-to-end test    |                                        | not covered    | not a local check                                                                        |
+| AC   | Requirement                             | Cases                                  | Coverage       | Note                                                                              |
+| ---- | --------------------------------------- | -------------------------------------- | -------------- | --------------------------------------------------------------------------------- |
+| AC01 | Search, quote and cancel in order       | TC-1.1                                 | covered        |                                                                                   |
+| AC02 | A stop ends the call                    | TC-2.1 to TC-2.3                       | covered        |                                                                                   |
+| AC03 | Objects by outcome                      | TC-3.1                                 | covered        |                                                                                   |
+| AC04 | Resolution description                  | TC-4.1 to TC-4.8                       | covered        |                                                                                   |
+| AC05 | Correlation ID                          | TC-5.1, xr-5198-search TC-13.1         | covered        | TC-5.1 alone does not require a provider call                                     |
+| AC06 | Too little time for the cancel          | TC-6.1                                 | covered        |                                                                                   |
+| AC07 | Budget ends during the search or quote  | TC-6.2, TC-6.4                         | covered        |                                                                                   |
+| AC08 | Time runs out after the cancel started  | TC-6.3, TC-6.5, xr-5200-cancel TC-8.13 | covered        | a cancel never gets more than the time left, so the answer always arrives in time |
+| AC09 | Timeouts are configuration              |                                        | not covered    | not a request outcome                                                             |
+| AC10 | Latency in DEV                          |                                        | not covered    | not measurable locally                                                            |
+| AC11 | Decision on the gateway timeout         |                                        | not covered    | a recorded decision                                                               |
+| AC12 | One log entry per response, and metrics | TC-12.1                                | partly covered | the service emits no application metrics, so none can be checked                  |
+| AC13 | One contract per call                   |                                        | not covered    | a rule for the caller                                                             |
+| AC14 | Unit tests and a DEV end-to-end test    |                                        | not covered    | not a local check                                                                 |
 
 ## XR-5439
 
