@@ -16,7 +16,8 @@
     "sim:up": "node scripts/sim-compose.mjs up",
     "sim:down": "node scripts/sim-compose.mjs down",
     "relationships:doc": "cross-env RELATIONSHIPS_DOC=write playwright test --project=platform -g \"relationship map document\"",
-    "report": "node scripts/open-latest-report.mjs"
+    "report": "node scripts/open-latest-report.mjs",
+    "prepare": "husky"
   },
   "keywords": [],
   "author": "",
@@ -30,9 +31,18 @@
     "eslint": "^10.17.0",
     "eslint-plugin-playwright": "^2.12.3",
     "globals": "^17.15.1",
+    "husky": "^9.1.7",
+    "lint-staged": "^17.7.1",
     "prettier": "3.8.3",
     "typescript": "^6.0.3",
     "typescript-eslint": "^8.78.0",
     "wiremock-captain": "^4.1.3"
+  },
+  "lint-staged": {
+    "*.{ts,mjs,cjs,js}": [
+      "eslint --fix --max-warnings=0",
+      "prettier --write"
+    ],
+    "*.{json,yml,yaml}": "prettier --write"
   }
 }

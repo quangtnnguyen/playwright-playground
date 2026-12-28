@@ -1,0 +1,7 @@
+# Block secrets first, then lint and format the staged files.
+if ! command -v gitleaks >/dev/null 2>&1; then
+    echo "pre-commit: gitleaks is not installed or not on PATH (see README.md)." >&2
+    exit 1
+fi
+gitleaks git --pre-commit --staged --redact --no-banner --verbose || exit 1
+npx --no-install lint-staged

@@ -23,7 +23,7 @@ For unfamiliar or complex features, research existing open-source projects on Gi
 - `node scripts/evidence-report.mjs <runId> --out <dir>` / `node scripts/collect-cr-logs.mjs <runId> --out <file>` — build ticket evidence from a run; the `selftest` skill has the full procedure.
 - `npm run relationships:doc` — regenerate `relationships/README.md` from `relationships/map.ts`.
 - `npx playwright test --project=uap-standard-proxy-api -g "TC-3.1"` — run a case.
-- `npm run lint` / `npm run lint:fix` — ESLint.
+- `npm run lint` / `npm run lint:fix` — ESLint. The Husky pre-commit hook (`.husky/pre-commit`) runs gitleaks, then ESLint and Prettier on staged files.
 - `npx tsc --noEmit` — typecheck.
 - `npx prettier --check <changed files>` — check formatting (4 spaces, single quotes, no semicolons).
 
