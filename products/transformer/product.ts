@@ -1,5 +1,5 @@
-import type { Product } from '../registry'
-import { transformerCleanup } from './cleanup'
+import type { Product } from '@products/registry'
+import { transformerCleanup } from '@products/transformer/cleanup'
 
 export const transformer: Product = {
     id: 'transformer',

@@ -7,7 +7,10 @@ import type {
 } from '@products/contracts-routing/api'
 import type { TmisReply } from '@simulator/tmis/replies'
 import type { ScenarioSpec } from '@simulator/tmis/scenarios'
-import { knownGaps, type KnownGapId } from './known-gaps'
+import {
+    knownGaps,
+    type KnownGapId,
+} from '@tests/cross-product/cr-cancellation/known-gaps'
 import {
     KnownGapReproduced,
     CASE_VIN,
@@ -16,7 +19,7 @@ import {
     TODAY,
     caseRequires,
     runCancellationCase,
-} from './cancellation-case'
+} from '@tests/cross-product/cr-cancellation/cancellation-case'
 
 export { CASE_VIN, CORRELATION, DROP, TODAY, caseRequires }
 

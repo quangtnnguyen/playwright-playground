@@ -6,7 +6,10 @@ import {
     noAgreements,
     zeroRefund,
 } from '@simulator/tmis/replies'
-import { CORRELATION, type CancellationCase } from './case-table'
+import {
+    CORRELATION,
+    type CancellationCase,
+} from '@tests/cross-product/cr-cancellation/case-table'
 
 export const suiteTags = ['@xr-5201'] as const
 

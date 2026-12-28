@@ -1,6 +1,13 @@
 import { expect } from '@fixtures'
-import { defineCaseTests, test } from './case-table'
-import { rows, sections, suiteTags } from './xr-5198-search.cases'
+import {
+    defineCaseTests,
+    test,
+} from '@tests/cross-product/cr-cancellation/case-table'
+import {
+    rows,
+    sections,
+    suiteTags,
+} from '@tests/cross-product/cr-cancellation/xr-5198-search.cases'
 
 defineCaseTests(sections, rows, suiteTags)
 

@@ -36,7 +36,8 @@ CI uses one retry and two workers when `CI` is set. No separate lint step is con
 - `config/` contains environment bindings and project generation; `shared/` contains cross-product infrastructure.
 - `relationships/map.ts` drives `TEST_IMPACTED_BY` (`impact.ts`) and the generated relationship document (`npm run relationships:doc`).
 - `specs/NNN-*/` holds Spec Kit feature artifacts (spec, plan, tasks, quickstart, contracts), driven by `.specify/` and the `speckit-*` skills. Each feature's `quickstart.md` holds its validation procedure.
-- `@fixtures` → `fixtures/index.ts`; `@config` and `@config/*` → `config/`; `@shared/*` → `shared/`; `@products/*` → `products/`; `@simulator/*` → `simulator/`; `@relationships/*` → `relationships/`.
+- `@fixtures` → `fixtures/index.ts`; `@config` and `@config/*` → `config/`; `@shared/*` → `shared/`; `@products/*` → `products/`; `@simulator/*` → `simulator/`; `@relationships/*` → `relationships/`; `@tests/*` → `tests/`; `@global-setup` and `@global-teardown` → the root files of the same names.
+- TypeScript files import repository modules only through these aliases, including a file in the same folder: no `./`, `../`, or bare `shared/...` specifiers. For a new top-level folder or file, add an alias to `tsconfig.json` `paths`. Plain Node `.cjs` / `.mjs` files keep relative paths. `tests/_platform/import-aliases.spec.ts` checks this.
 
 ## How a run is assembled
 

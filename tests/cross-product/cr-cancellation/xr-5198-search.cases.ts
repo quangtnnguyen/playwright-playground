@@ -18,7 +18,7 @@ import {
     UNCONFIGURED_LENDER,
     type CancellationCase,
     type ExpectedOutcome,
-} from './case-table'
+} from '@tests/cross-product/cr-cancellation/case-table'
 
 export const suiteTags = ['@xr-5198'] as const
 

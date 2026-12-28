@@ -5,7 +5,7 @@ import {
     ApiConfigItem,
     CreateApiConfigPayload,
     UpdateApiConfigPayload,
-} from './api-configs.types'
+} from '@products/uap-standard-proxy/api/api-configs/api-configs.types'
 
 const BASE = routeUrl('uap-standard-proxy.config-api', 'api-configs')
 

@@ -10,7 +10,7 @@ import type {
 } from '@playwright/test/reporter'
 import { settings } from '@config'
 import { products } from '@products/registry'
-import { redactEvidence } from './redact'
+import { redactEvidence } from '@shared/reporting/redact'
 
 type Layer = 'api' | 'ui' | 'cross-product'
 type Classification =

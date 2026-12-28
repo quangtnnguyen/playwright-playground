@@ -5,7 +5,7 @@ import {
     noAgreements,
     quote,
     type TmisReply,
-} from './replies'
+} from '@simulator/tmis/replies'
 
 /** The replies registered for one VIN. */
 export interface TmisScenario {

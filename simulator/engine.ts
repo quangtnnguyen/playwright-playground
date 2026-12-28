@@ -1,5 +1,5 @@
 import { randomUUID } from 'crypto'
-import type { ProviderRoute } from './provider-routes'
+import type { ProviderRoute } from '@simulator/provider-routes'
 
 /** Replies and recorded calls are keyed by the case's synthetic VIN, whichever the provider. */
 export interface RegisteredScenario {

@@ -10,7 +10,7 @@ import {
     UpdateTransformerResponse,
     EvaluateParams,
     ParseXmlResponse,
-} from './transformer.types'
+} from '@products/transformer/api/transformer.types'
 
 const BASE = routeUrl('transformer.api', '')
 

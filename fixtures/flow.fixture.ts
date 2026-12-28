@@ -50,7 +50,7 @@ import {
 } from '@simulator/tmis/scenarios'
 import { request as httpsRequest } from 'https'
 import type { SurfaceId } from '@products/registry'
-import { disposeSurfaceContexts } from './api.fixture'
+import { disposeSurfaceContexts } from '@fixtures/api.fixture'
 
 interface FlowEvidence {
     response: unknown

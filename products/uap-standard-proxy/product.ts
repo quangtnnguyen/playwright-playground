@@ -1,5 +1,5 @@
-import type { Product } from '../registry'
-import { uapCleanup } from './cleanup'
+import type { Product } from '@products/registry'
+import { uapCleanup } from '@products/uap-standard-proxy/cleanup'
 
 export const uapStandardProxy: Product = {
     id: 'uap-standard-proxy',

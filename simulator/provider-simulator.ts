@@ -5,16 +5,18 @@ import {
     type GatewayCapabilities,
     type RegisteredRoutingProbe,
     type RegisteredScenario,
-} from './engine'
+} from '@simulator/engine'
 import {
     scenarioReplies,
     tmisProfile,
     toWireMockResponse,
     type RecordedCall,
-} from './tmis/profile'
-import type { TmisScenario } from './tmis/scenarios'
+} from '@simulator/tmis/profile'
+import type { TmisScenario } from '@simulator/tmis/scenarios'
 
-const { CAPABILITY } = require('./gateway.cjs') as { CAPABILITY: string }
+const { CAPABILITY } = require('@simulator/gateway.cjs') as {
+    CAPABILITY: string
+}
 
 export {
     SimulatorEngine,
@@ -28,7 +30,7 @@ export type {
     RegisteredRoutingProbe,
     RegisteredScenario,
 }
-export type { ProviderProfile } from './engine'
+export type { ProviderProfile } from '@simulator/engine'
 
 /** The TMIS simulator: the shared engine with the TMIS profile. */
 export class ProviderSimulator extends SimulatorEngine<

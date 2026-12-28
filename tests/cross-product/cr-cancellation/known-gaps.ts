@@ -1,4 +1,4 @@
-import type { ExpectedOutcome } from './case-table'
+import type { ExpectedOutcome } from '@tests/cross-product/cr-cancellation/case-table'
 
 export interface KnownGap {
     description: string
