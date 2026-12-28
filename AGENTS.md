@@ -20,6 +20,7 @@ For unfamiliar or complex features, research existing open-source projects on Gi
 - `npm run seed` / `npm run seed:restore` — prepare or restore flow prerequisites.
 - `npm run sim:certs`, `npm run sim:up`, `npm run sim:down` — prepare and manage the provider simulator.
 - `npm run report` — open the newest per-run HTML report.
+- `node scripts/evidence-report.mjs <runId> --out <dir>` / `node scripts/collect-cr-logs.mjs <runId> --out <file>` — build ticket evidence from a run; the `selftest` skill has the full procedure.
 - `npm run relationships:doc` — regenerate `relationships/README.md` from `relationships/map.ts`.
 - `npx playwright test --project=uap-standard-proxy-api -g "TC-3.1"` — run a case.
 - `npx tsc --noEmit` — typecheck.
