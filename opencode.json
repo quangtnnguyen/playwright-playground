@@ -5,11 +5,6 @@
             "type": "local",
             "command": ["npx", "playwright", "run-test-mcp-server"],
             "enabled": true
-        },
-        "agentmemory": {
-            "type": "local",
-            "command": ["npx", "-y", "@agentmemory/mcp"],
-            "enabled": true
         }
     },
     "tools": {
