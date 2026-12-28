@@ -306,6 +306,8 @@ export function defineCaseTests(
             { tag: [...FLOW_TAGS, ...suiteTags] },
             () => {
                 for (const row of inSection) {
+                    // `caseTags` returns an array, which the rule cannot see; platform checks cover tags.
+                    // eslint-disable-next-line playwright/valid-test-tags
                     test(
                         `${row.id} — ${row.title}`,
                         {

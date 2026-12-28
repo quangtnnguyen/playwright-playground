@@ -38,7 +38,7 @@ test.describe(
                 await flowPreflight('cr-cancellation')
                 await liveRouteProbe()
                 await requireCasePrerequisite('P8', { tokenFault: true })
-                let served = 0
+                let served: number
                 await tmisSimulator.setTokenFault(503)
                 try {
                     await runCancellationCase({

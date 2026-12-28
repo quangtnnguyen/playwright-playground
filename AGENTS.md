@@ -23,10 +23,11 @@ For unfamiliar or complex features, research existing open-source projects on Gi
 - `node scripts/evidence-report.mjs <runId> --out <dir>` / `node scripts/collect-cr-logs.mjs <runId> --out <file>` — build ticket evidence from a run; the `selftest` skill has the full procedure.
 - `npm run relationships:doc` — regenerate `relationships/README.md` from `relationships/map.ts`.
 - `npx playwright test --project=uap-standard-proxy-api -g "TC-3.1"` — run a case.
+- `npm run lint` / `npm run lint:fix` — ESLint.
 - `npx tsc --noEmit` — typecheck.
 - `npx prettier --check <changed files>` — check formatting (4 spaces, single quotes, no semicolons).
 
-CI uses one retry and two workers when `CI` is set. No separate lint step is configured.
+CI uses one retry and two workers when `CI` is set. Lint rules, including the path-alias import rule, live in `eslint.config.mjs`.
 
 ## Layout and aliases
 
@@ -37,7 +38,6 @@ CI uses one retry and two workers when `CI` is set. No separate lint step is con
 - `relationships/map.ts` drives `TEST_IMPACTED_BY` (`impact.ts`) and the generated relationship document (`npm run relationships:doc`).
 - `specs/NNN-*/` holds Spec Kit feature artifacts (spec, plan, tasks, quickstart, contracts), driven by `.specify/` and the `speckit-*` skills. Each feature's `quickstart.md` holds its validation procedure.
 - `@fixtures` → `fixtures/index.ts`; `@config` and `@config/*` → `config/`; `@shared/*` → `shared/`; `@products/*` → `products/`; `@simulator/*` → `simulator/`; `@relationships/*` → `relationships/`; `@tests/*` → `tests/`; `@global-setup` and `@global-teardown` → the root files of the same names.
-- TypeScript files import repository modules only through these aliases, including a file in the same folder: no `./`, `../`, or bare `shared/...` specifiers. For a new top-level folder or file, add an alias to `tsconfig.json` `paths`. Plain Node `.cjs` / `.mjs` files keep relative paths. `tests/_platform/import-aliases.spec.ts` checks this.
 
 ## How a run is assembled
 

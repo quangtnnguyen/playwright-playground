@@ -430,7 +430,7 @@ export class SimulatorEngine<
         }
         return body.requests
             .flatMap((request) => {
-                let parsed: unknown = {}
+                let parsed: unknown
                 try {
                     parsed = request.body ? JSON.parse(request.body) : {}
                 } catch {

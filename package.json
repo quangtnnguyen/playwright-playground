@@ -7,6 +7,9 @@
     "test:platform": "playwright test --project=platform",
     "test:smoke": "cross-env TEST_PURPOSE=smoke playwright test --pass-with-no-tests",
     "test:flows": "playwright test --project=cross-product --pass-with-no-tests",
+    "lint": "eslint .",
+    "lint:fix": "eslint . --fix",
+    "typecheck": "tsc --noEmit",
     "seed": "playwright test --project=seed",
     "seed:restore": "cross-env SEED_MODE=restore playwright test --project=seed",
     "sim:certs": "node scripts/sim-certs.mjs",
@@ -19,12 +22,17 @@
   "author": "",
   "license": "ISC",
   "devDependencies": {
+    "@eslint/js": "^10.0.1",
     "@playwright/test": "^1.64.0",
     "@types/node": "^25.7.0",
     "cross-env": "^10.1.0",
     "dotenv": "^17.4.2",
+    "eslint": "^10.17.0",
+    "eslint-plugin-playwright": "^2.12.3",
+    "globals": "^17.15.1",
     "prettier": "3.8.3",
     "typescript": "^6.0.3",
+    "typescript-eslint": "^8.78.0",
     "wiremock-captain": "^4.1.3"
   }
 }
