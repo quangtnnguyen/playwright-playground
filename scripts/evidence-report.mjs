@@ -158,7 +158,7 @@ function resultCell(response) {
         return `${esc(body.outcome)} · ${esc(body.reasonCode)} · payee ${esc(body.calculatedPayee)}${body.message ? ` · message: <code>${esc(short(body.message, 120))}</code>` : ''}`
     return `${esc(body.title ?? '')}${body.detail ? ` — ${esc(short(body.detail, 90))}` : ''}${
         body.errors
-            ? ` · errors: ${esc(Object.keys(body.errors).join(', '))}`
+            ? ` · errors: ${Array.isArray(body.errors) ? body.errors.map((entry) => `<br><code>${esc(entry.errorCode)}</code> ${esc(entry.errorDescription)}`).join('') : esc(Object.keys(body.errors).join(', '))}`
             : ''
     }`
 }
@@ -271,7 +271,7 @@ ${test.calls
 ${test.calls
     .map(
         (call, index) =>
-            `<details class="call"${test.calls.length <= 3 ? ' open' : ''}><summary>Provider ${esc(call.operation)} → ${replyLabel(replies[index])}</summary>
+            `<details class="call"><summary>Provider ${esc(call.operation)} → ${replyLabel(replies[index])}</summary>
 <div class="pair"><div><h5>Request</h5>${json(call.body)}</div><div><h5>Response</h5>${replyBody(replies[index])}</div></div></details>`
     )
     .join('')}
@@ -425,6 +425,14 @@ if (args.includes('--images')) {
                 width: 1280,
                 height: Math.ceil(box.y + box.height + 16),
             },
+        })
+        // Collapsed in the page; an image cannot be expanded, so short cases are opened for it.
+        await page.locator('section.test').evaluateAll((sections) => {
+            for (const section of sections) {
+                const calls = section.querySelectorAll('details.call')
+                if (calls.length <= 3)
+                    for (const call of calls) call.open = true
+            }
         })
         const cards = page.locator('section.test')
         for (let index = 0; index < (await cards.count()); index++) {
