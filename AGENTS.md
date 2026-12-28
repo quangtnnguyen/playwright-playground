@@ -27,7 +27,7 @@ For unfamiliar or complex features, research existing open-source projects on Gi
 - `npx tsc --noEmit` — typecheck.
 - `npx prettier --check <changed files>` — check formatting (4 spaces, single quotes, no semicolons).
 
-CI uses one retry and two workers when `CI` is set. Lint rules, including the path-alias import rule, live in `eslint.config.mjs`; `.github/workflows/lint.yml` runs lint and the typecheck on pull requests and on `main`.
+CI uses one retry and two workers when `CI` is set. Lint rules, including the path-alias import rule, live in `eslint.config.mjs`; `.github/workflows/lint.yml` runs lint, the typecheck and a gitleaks history scan on pull requests and on `main`.
 
 ## Layout and aliases
 
