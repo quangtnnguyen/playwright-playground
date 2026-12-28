@@ -158,7 +158,7 @@ function resultCell(response) {
         return `${esc(body.outcome)} · ${esc(body.reasonCode)} · payee ${esc(body.calculatedPayee)}${body.message ? ` · message: <code>${esc(short(body.message, 120))}</code>` : ''}`
     return `${esc(body.title ?? '')}${body.detail ? ` — ${esc(short(body.detail, 90))}` : ''}${
         body.errors
-            ? ` · errors: ${esc(Object.keys(body.errors).join(', '))}`
+            ? ` · errors: ${Array.isArray(body.errors) ? body.errors.map((entry) => `<br><code>${esc(entry.errorCode)}</code> ${esc(entry.errorDescription)}`).join('') : esc(Object.keys(body.errors).join(', '))}`
             : ''
     }`
 }
