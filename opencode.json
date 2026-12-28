@@ -12,7 +12,6 @@
             "enabled": true
         }
     },
-    "plugin": ["./plugins/agentmemory-capture.ts"],
     "tools": {
         "playwright*": false
     }
