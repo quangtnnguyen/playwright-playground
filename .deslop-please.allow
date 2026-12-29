@@ -1,0 +1,10 @@
+# Existing architectural debt suppressed by `deslop-please --allow`.
+# Fixing an entry here never fails CI; new issues not listed here fail.
+module-cycle coolkid-test-platform/config,coolkid-test-platform/products,coolkid-test-platform/relationships,coolkid-test-platform/shared
+wide-directory tests/_platform/
+wide-directory tests/cross-product/cr-cancellation/
+time-in-test coolkid-test-platform/tests/cross-product/cr-cancellation/cancellation-case/runCancellationCase
+time-in-test coolkid-test-platform/tests/cross-product/cr-cancellation/cancellation-case/runVariant
+time-in-test tests/_platform/auth.spec.ts
+time-in-test tests/_platform/serial-slot.spec.ts
+time-in-test tests/_platform/simulator-gateway.spec.ts

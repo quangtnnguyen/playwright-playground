@@ -1,10 +1,8 @@
 import type { FullConfig, FullProject } from '@playwright/test'
 import { settings } from '@config'
 import { validateEnvironment } from '@config/validate'
-import { identity, surfaces } from '@products/registry'
-import { resolveIdentity } from '@shared/auth/identities'
-import { startTokenBroker } from '@shared/auth/token-broker'
-import { getTokenRecord, tokenCacheKey } from '@shared/auth/token-manager'
+import { surfaces } from '@products/registry'
+import { startIdentityBroker } from '@shared/auth/identities'
 
 export default async function globalSetup(
     config: FullConfig
@@ -65,25 +63,7 @@ export default async function globalSetup(
         process.env
     )
     if (errors.length) throw new Error(errors.join('\n'))
-    const broker = await startTokenBroker(async (id, key) => {
-        const descriptor = identity(id)
-        const resolved = resolveIdentity(id)
-        if (
-            resolved.status !== 'available' ||
-            tokenCacheKey(
-                descriptor,
-                resolved.provider,
-                resolved.credentials
-            ) !== key
-        ) {
-            throw new Error('Identity configuration mismatch')
-        }
-        return getTokenRecord(
-            descriptor,
-            resolved.provider,
-            resolved.credentials
-        )
-    })
+    const broker = await startIdentityBroker()
     const previousUrl = process.env.PWT_RUN_TOKEN_BROKER_URL
     const previousToken = process.env.PWT_RUN_TOKEN_BROKER_TOKEN
     const previousSurfaces = process.env.PWT_RUN_PREFLIGHT_SURFACES
