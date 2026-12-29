@@ -128,9 +128,9 @@ _Rewritten_ (TC-4.2 to TC-4.6, TC-4.10, TC-4.14 to TC-4.16): since XR-5512 the m
 
 **Provider replies:** quote `httpError(500)`. **Expected:** quote failure, retry tomorrow, the try-again-tomorrow message.
 
-### TC-4.2 — T001 error 18 Host Response is retry tomorrow
+### TC-4.2 — T001 error VPP0018 Host Response is retry tomorrow
 
-**Provider replies:** quote `quoteFailed('18', 'VPP0018: Host Response')`. **Expected:** quote failure, retry tomorrow, message `18: VPP0018: Host Response`.
+**Provider replies:** quote `quoteFailed('VPP0018', 'Host Response')`. **Expected:** quote failure, retry tomorrow, message `VPP0018: Host Response`.
 
 ### TC-4.3 — T002 error 400 not inforce is retry tomorrow
 
@@ -140,9 +140,9 @@ T002 (P7). **Provider replies:** quote `quoteFailed('400', 'contract is not info
 
 **Provider replies:** quote `quoteFailed('400', 'Synthetic quote error')`. **Expected:** quote failure, `error`, `PROVIDER_QUOTE_ERROR`, message `400: Synthetic quote error`.
 
-### TC-4.5 — T002 error 18 is a quote error
+### TC-4.5 — T002 error VPP0018 is a quote error
 
-T002 (P7). **Provider replies:** quote `quoteFailed('18', 'VPP0018: Host Response')`. **Expected:** quote failure, `PROVIDER_QUOTE_ERROR`, message `18: VPP0018: Host Response`.
+T002 (P7). **Provider replies:** quote `quoteFailed('VPP0018', 'Host Response')`. **Expected:** quote failure, `PROVIDER_QUOTE_ERROR`, message `VPP0018: Host Response`.
 
 ### TC-4.6 — success false is a quote error
 
@@ -184,9 +184,9 @@ T002 (P7). **Provider replies:** quote `httpError(400, 'contract is not inforce'
 
 T002 (P7). **Provider replies:** quote `success: true` without refund, fee, or obligations, and an errors entry VPP0018 `Resource access exception has occured.` **Expected:** quote failure, `PROVIDER_QUOTE_ERROR`, message `VPP0018: Resource access exception has occured.`
 
-### TC-4.16 — T001 error 18 with other text is a quote error
+### TC-4.16 — T001 error VPP0018 with other text is a quote error
 
-**Provider replies:** quote `quoteFailed('18', 'Resource access exception has occured.')`. **Expected:** quote failure, `PROVIDER_QUOTE_ERROR`, message `18: Resource access exception has occured.`
+**Provider replies:** quote `quoteFailed('VPP0018', 'Resource access exception has occured.')`. **Expected:** quote failure, `PROVIDER_QUOTE_ERROR`, message `VPP0018: Resource access exception has occured.`
 
 ### TC-4.17 — Dropped connection is a temporary error
 
@@ -202,9 +202,9 @@ AC 4 asks for the quote error because its first matching row wins, and "other HT
 
 **Provider replies:** quote `quoteFailed('400', 'contract is not inforce')`. **Expected:** quote failure, `error`, `PROVIDER_QUOTE_ERROR`, message `400: contract is not inforce`. Only T002 retries tomorrow for this text (TC-4.3).
 
-### TC-4.20 — T001 HTTP 400 error 18 Host Response is retry tomorrow
+### TC-4.20 — T001 HTTP 400 error VPP0018 Host Response is retry tomorrow
 
-**Provider replies:** quote HTTP 400 with error 18 `VPP0018: Host Response`. **Expected:** quote failure, retry tomorrow, message `18: VPP0018: Host Response`.
+**Provider replies:** quote HTTP 400 with error VPP0018 `Host Response`. **Expected:** quote failure, retry tomorrow, message `VPP0018: Host Response`.
 
 ### TC-4.21 — T002 HTTP 503 is a temporary error
 
@@ -226,9 +226,9 @@ T002 (P7). **Provider replies:** quote `httpError(503, 'Synthetic service unavai
 
 Mazda provider, T002 (P7). **Provider replies:** as TC-4.23. **Expected:** as TC-4.23.
 
-### TC-4.26 — T001 error 18 without quote values is retry tomorrow
+### TC-4.26 — T001 error VPP0018 without quote values is retry tomorrow
 
-**Provider replies:** quote `success: true` without refund, fee, or obligations, and an errors entry 18 `VPP0018: Host Response`. **Expected:** quote failure, retry tomorrow, message `18: VPP0018: Host Response`.
+**Provider replies:** quote `success: true` without refund, fee, or obligations, and an errors entry VPP0018 `Host Response`. **Expected:** quote failure, retry tomorrow, message `VPP0018: Host Response`.
 
 ### TC-4.27 — T002 error 400 without quote values is retry tomorrow
 
@@ -241,6 +241,10 @@ T002 (P7). **Provider replies:** as TC-4.26, with the error 400 `contract is not
 ### TC-4.29 — Token HTTP 503 is retry later
 
 Bespoke. **Hook:** as TC-4.13, while the fault listener answers token requests with 503 (needs P8; restored to 401 afterwards). **Expected:** `retry_later`, `PROVIDER_TOKEN_FAILURE`, `not_sent`; contract PWT00001, quote null; one search, no quote or cancel at the simulator; the listener served at least one 503.
+
+### TC-4.30 — T001 error VPP0018 with a number before Host Response is retry tomorrow
+
+**Provider replies:** quote `quoteFailed('VPP0018', '12345678 Host Response')`. **Expected:** quote failure, retry tomorrow, message `VPP0018: 12345678 Host Response`.
 
 ## 5. A quote with values and an error
 
