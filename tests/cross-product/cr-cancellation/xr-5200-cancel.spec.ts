@@ -1,6 +1,14 @@
 import { cancelAccepted, httpError, slow } from '@simulator/tmis/replies'
-import { CORRELATION, defineCaseTests, test } from './case-table'
-import { rows, sections, suiteTags } from './xr-5200-cancel.cases'
+import {
+    CORRELATION,
+    defineCaseTests,
+    test,
+} from '@tests/cross-product/cr-cancellation/case-table'
+import {
+    rows,
+    sections,
+    suiteTags,
+} from '@tests/cross-product/cr-cancellation/xr-5200-cancel.cases'
 
 defineCaseTests(sections, rows, suiteTags)
 
