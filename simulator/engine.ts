@@ -1,5 +1,5 @@
 import { randomUUID } from 'crypto'
-import type { ProviderRoute } from './provider-routes'
+import type { ProviderRoute } from '@simulator/provider-routes'
 
 /** Replies and recorded calls are keyed by the case's synthetic VIN, whichever the provider. */
 export interface RegisteredScenario {
@@ -430,7 +430,7 @@ export class SimulatorEngine<
         }
         return body.requests
             .flatMap((request) => {
-                let parsed: unknown = {}
+                let parsed: unknown
                 try {
                     parsed = request.body ? JSON.parse(request.body) : {}
                 } catch {

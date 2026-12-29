@@ -23,10 +23,11 @@ For unfamiliar or complex features, research existing open-source projects on Gi
 - `node scripts/evidence-report.mjs <runId> --out <dir>` / `node scripts/collect-cr-logs.mjs <runId> --out <file>` — build ticket evidence from a run; the `selftest` skill has the full procedure.
 - `npm run relationships:doc` — regenerate `relationships/README.md` from `relationships/map.ts`.
 - `npx playwright test --project=uap-standard-proxy-api -g "TC-3.1"` — run a case.
+- `npm run lint` / `npm run lint:fix` — ESLint. The Husky pre-commit hook (`.husky/pre-commit`) runs gitleaks, then ESLint and Prettier on staged files.
 - `npx tsc --noEmit` — typecheck.
 - `npx prettier --check <changed files>` — check formatting (4 spaces, single quotes, no semicolons).
 
-CI uses one retry and two workers when `CI` is set. No separate lint step is configured.
+CI uses one retry and two workers when `CI` is set. Lint rules live in `eslint.config.mjs`; `.github/workflows/lint.yml` runs lint, the typecheck and a gitleaks history scan on pull requests and on `main`.
 
 ## Layout and aliases
 
@@ -36,7 +37,7 @@ CI uses one retry and two workers when `CI` is set. No separate lint step is con
 - `config/` contains environment bindings and project generation; `shared/` contains cross-product infrastructure.
 - `relationships/map.ts` drives `TEST_IMPACTED_BY` (`impact.ts`) and the generated relationship document (`npm run relationships:doc`).
 - `specs/NNN-*/` holds Spec Kit feature artifacts (spec, plan, tasks, quickstart, contracts), driven by `.specify/` and the `speckit-*` skills. Each feature's `quickstart.md` holds its validation procedure.
-- `@fixtures` → `fixtures/index.ts`; `@config` and `@config/*` → `config/`; `@shared/*` → `shared/`; `@products/*` → `products/`; `@simulator/*` → `simulator/`; `@relationships/*` → `relationships/`.
+- `@fixtures` → `fixtures/index.ts`; `@config` and `@config/*` → `config/`; `@shared/*` → `shared/`; `@products/*` → `products/`; `@simulator/*` → `simulator/`; `@relationships/*` → `relationships/`; `@tests/*` → `tests/`; `@global-setup` and `@global-teardown` → the root files of the same names.
 
 ## How a run is assembled
 

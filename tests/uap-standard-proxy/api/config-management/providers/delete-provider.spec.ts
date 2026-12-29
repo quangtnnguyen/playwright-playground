@@ -281,7 +281,6 @@ test.describe(
             let providerId!: string
             let providerName!: string
             let providerProxyCode!: string
-            let integratorId!: string
             let integratorName!: string
             let integratorAuth0Id!: string
 
@@ -304,7 +303,7 @@ test.describe(
                 )
                 providerId = provider.id
 
-                const integrator = await createIntegrator(
+                await createIntegrator(
                     workerAuthedRequest,
                     {
                         name: integratorName,
@@ -317,7 +316,6 @@ test.describe(
                     },
                     'delete-provider'
                 )
-                integratorId = integrator.id
             })
 
             // The API has no integrator DELETE; tracked resources use the cleanup script.
@@ -598,7 +596,6 @@ test.describe(
             test.describe
                 .serial('7.2 — UPDATE integrator rejects soft-deleted proxyCode', () => {
                 let deletedProxyCode!: string
-                let provider2Id!: string
                 let provider2ProxyCode!: string
                 let integratorId!: string
                 let integratorName!: string
@@ -625,7 +622,7 @@ test.describe(
                     )
 
                     // provider2 — stays active; cleaned up in afterAll
-                    const provider2 = await createProvider(
+                    await createProvider(
                         workerAuthedRequest,
                         {
                             name: `test-provider2-${suffix}`,
@@ -634,7 +631,6 @@ test.describe(
                         },
                         'delete-provider'
                     )
-                    provider2Id = provider2.id
 
                     const integrator = await createIntegrator(
                         workerAuthedRequest,

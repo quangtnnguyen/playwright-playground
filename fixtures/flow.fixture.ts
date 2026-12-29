@@ -50,7 +50,7 @@ import {
 } from '@simulator/tmis/scenarios'
 import { request as httpsRequest } from 'https'
 import type { SurfaceId } from '@products/registry'
-import { disposeSurfaceContexts } from './api.fixture'
+import { disposeSurfaceContexts } from '@fixtures/api.fixture'
 
 interface FlowEvidence {
     response: unknown
@@ -538,7 +538,9 @@ export const test = base.extend<FlowFixtures, FlowWorkers>({
                                     )
                                 }
                             }
+                            // Throwing here is intended: it reports setup and cleanup failures together.
                             if (failed.length)
+                                // eslint-disable-next-line no-unsafe-finally
                                 throw new RouteProbeFailure(
                                     [...(setupFailure?.hops ?? []), ...failed],
                                     setupFailure
@@ -561,7 +563,7 @@ export const test = base.extend<FlowFixtures, FlowWorkers>({
         await use(async () => {
             requireIdentity('uap-integrator-contracts-routing')
             await requireSimulator()
-            let routing = false
+            let routing: boolean
             try {
                 routing = await workerRouteProbe()
             } catch (error) {

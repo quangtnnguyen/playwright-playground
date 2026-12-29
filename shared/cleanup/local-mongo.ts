@@ -101,7 +101,7 @@ export function assertLocalMongoTarget(
                 ['inspect', id, '--format', '{{json .Config.Labels}}'],
                 { encoding: 'utf8', timeout: 10_000, windowsHide: true }
             )
-            let workingDir = ''
+            let workingDir: string
             try {
                 workingDir = JSON.parse(inspected.stdout ?? '')[
                     'com.docker.compose.project.working_dir'
