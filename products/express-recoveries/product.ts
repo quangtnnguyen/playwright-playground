@@ -1,4 +1,4 @@
-import type { Product } from '../registry'
+import type { Product } from '@products/registry'
 
 export const expressRecoveries: Product = {
     id: 'express-recoveries',

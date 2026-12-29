@@ -150,8 +150,8 @@ export function identity(id: IdentityId): Identity {
     if (!result) throw new Error(`Unknown identity: ${id}`)
     return result
 }
-import { contractsRouting } from './contracts-routing/product'
-import { expressRecoveries } from './express-recoveries/product'
-import { transformer } from './transformer/product'
-import { uapStandardProxy } from './uap-standard-proxy/product'
+import { contractsRouting } from '@products/contracts-routing/product'
+import { expressRecoveries } from '@products/express-recoveries/product'
+import { transformer } from '@products/transformer/product'
+import { uapStandardProxy } from '@products/uap-standard-proxy/product'
 import type { Page } from '@playwright/test'
