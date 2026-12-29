@@ -194,7 +194,7 @@ Status: `migrated` · `migrated (rewritten)` (the Note gives the reason) · `kno
 | XR-5201-AC04-full-other-status-uses-the-raw-status                         | xr-5201-orchestration TC-4.8  | migrated             |                                                                                                      |
 | XR-5201-AC05-full-correlation-id-reaches-uap-and-returns                   | xr-5201-orchestration TC-5.1  | migrated             |                                                                                                      |
 | XR-5201-AC06-full-too-little-time-for-the-cancel-is-timeout                | xr-5201-orchestration TC-6.1  | migrated             | time budget; needs P9                                                                                |
-| XR-5201-AC07-full-slow-second-search-is-timeout                            | xr-5201-orchestration TC-6.2  | migrated             | time budget; needs P9                                                                                |
+| XR-5201-AC07-full-slow-second-search-is-timeout                            | xr-5201-orchestration TC-6.2  | migrated             | time budget; needs P9; now the quote is cut off (`PROVIDER_TIMEOUT`)                                 |
 | XR-5201-AC08-full-time-runs-out-after-the-cancel-started                   | xr-5201-orchestration TC-6.3  | migrated             | time budget; needs P9                                                                                |
 | XR-5201-AC12-full-response-is-logged [local-log]                           | xr-5201-orchestration TC-12.1 | migrated             | bespoke; metrics part not migrated                                                                   |
 

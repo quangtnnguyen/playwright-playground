@@ -92,25 +92,27 @@ Bespoke: one request per outcome kind, each with its own VIN, because the legacy
 
 Serial, tagged `@time-budget` and `@timing`; each needs P9.
 
+These cases follow the rule on Contracts Routing's `kms-integration` and `docker-stack` branches: a cancel starts only with 5 s of the budget left, a search or quote with 3 s, and each call gets the time left minus the 2 s margin, up to its own timeout. Contracts Routing's `main` still wants a call's full timeout plus the margin (9 s for a cancel), so TC-6.2, TC-6.4, and TC-6.5 fail against a stack built from `main`.
+
 ### TC-6.1 — Too little time for the cancel is a timeout
 
-Legacy AC06. **Provider replies:** search `slow(10000, found(agreement()))`, quote `slow(11000, quote())`: about 7.7 s remain, under the margin plus the cancel timeout. **Expected:** `error`, `TIMEOUT`, `not_sent`, answered within 29 s, one quote, no cancel.
+Legacy AC06. **Provider replies:** search `slow(14000, found(agreement()))`, quote `slow(11000, quote())`: about 3.7 s remain, under the 5 s a cancel needs. **Expected:** `error`, `TIMEOUT`, `not_sent`, answered within 29 s, one quote, no cancel.
 
-### TC-6.2 — Slow second search is a timeout
+### TC-6.2 — Slow second search leaves the quote too little time
 
-Legacy AC07. **Provider replies:** search pass 1 `slow(5000, noAgreements())`, pass 2 `slow(15000, found(agreement()))`: about 8.8 s remain, under the margin plus the quote timeout. **Expected:** `error`, `TIMEOUT`, `not_sent`, within 29 s; passes `''`, `Y`; contract PWT00001 (Active), quote null; no quote or cancel.
+Legacy AC07. **Provider replies:** search pass 1 `slow(5000, noAgreements())`, pass 2 `slow(15000, found(agreement()))`, quote `slow(11000, quote())`: about 8.8 s remain, so the quote starts and is cut off at about 6.8 s. **Expected:** `retry_later`, `PROVIDER_TIMEOUT`, `not_sent`, within 29 s; passes `''`, `Y`; contract PWT00001 (Active), quote null; one quote call, no cancel.
 
 ### TC-6.3 — Time runs out after the cancel started
 
 Legacy AC08. **Provider replies:** cancel `slow(9000, cancelAccepted('430008001'))`, after the 7 s cancel timeout. **Expected:** `error`, `CANCEL_RESULT_UNKNOWN`, `unknown`, one cancel call.
 
-### TC-6.4 — Too little time for the second search is a timeout
+### TC-6.4 — Second search is cut off when the budget ends
 
-AC07. **Provider replies:** search pass 1 `slow(10000, noAgreements())`: about 17 s remain, under the margin plus the 20 s search timeout. **Expected:** `error`, `TIMEOUT`, `not_sent`, within 29 s; pass `''` only; contract and quote null; no quote or cancel.
+AC07. **Provider replies:** search pass 1 `slow(10000, noAgreements())`, pass 2 `slow(19000, found(agreement()))`: about 18.8 s remain, so pass 2 is cut off at about 16.8 s, before its own 20 s timeout. **Expected:** `retry_later`, `PROVIDER_TIMEOUT`, `not_sent`, within 29 s; passes `''`, `Y`; contract and quote null; no quote or cancel.
 
 ### TC-6.5 — Cancel started late still answers within the budget
 
-AC08. **Provider replies:** search `slow(9000, …)`, quote `slow(8000, …)`, cancel `slow(9000, …)`. **Expected:** `error`, `CANCEL_RESULT_UNKNOWN`, `unknown`, within 29 s, one cancel call. A cancel starts only when its full timeout is left, so its own timeout always ends before the budget.
+AC08. **Provider replies:** search `slow(10000, …)`, quote `slow(11000, …)`, cancel `slow(9000, …)`: about 7.7 s remain, so the cancel starts and is cut off at about 5.7 s. **Expected:** `error`, `CANCEL_RESULT_UNKNOWN`, `unknown`, within 29 s, one cancel call. A cancel never gets more than the time left minus the margin, so the answer always arrives before the budget ends.
 
 ## 12. Logging
 

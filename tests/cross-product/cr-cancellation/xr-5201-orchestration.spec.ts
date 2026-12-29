@@ -149,7 +149,9 @@ test.describe.serial(
         ],
     },
     () => {
-        // Budget 29 s with a 2 s margin; per-call timeouts search 20 s, quote 12 s, cancel 7 s (P9).
+        // Budget 29 s with a 2 s margin; per-call ceilings search 20 s, quote 12 s, cancel 7 s (P9).
+        // A cancel starts only with 5 s of the budget left. A search or quote needs 3 s. Each call
+        // gets the time left minus the margin, up to its ceiling.
         test(
             'TC-6.1 — Too little time for the cancel is a timeout',
             { tag: ['@regression', '@ac-06', '@timing'] },
@@ -163,7 +165,7 @@ test.describe.serial(
                     legacy: 'XR-5201-AC06-full-too-little-time-for-the-cancel-is-timeout',
                     requires: ['P9'],
                     tmis: {
-                        search: { firstPass: slow(10_000, found(agreement())) },
+                        search: { firstPass: slow(14_000, found(agreement())) },
                         quote: slow(11_000, quote()),
                     },
                     expect: {
@@ -177,13 +179,13 @@ test.describe.serial(
             }
         )
         test(
-            'TC-6.2 — Slow second search is a timeout',
+            'TC-6.2 — Slow second search leaves the quote too little time',
             { tag: ['@regression', '@ac-07', '@timing'] },
             async ({ runCancellationCase }) => {
                 test.setTimeout(120_000)
                 await runCancellationCase({
                     id: 'TC-6.2',
-                    title: 'Slow second search is a timeout',
+                    title: 'Slow second search leaves the quote too little time',
                     purpose: 'regression',
                     ac: 'AC07',
                     legacy: 'XR-5201-AC07-full-slow-second-search-is-timeout',
@@ -193,10 +195,12 @@ test.describe.serial(
                             firstPass: slow(5_000, noAgreements()),
                             secondPass: slow(15_000, found(agreement())),
                         },
+                        // About 8.8 s are left, so the quote is cut off at about 6.8 s.
+                        quote: slow(11_000, quote()),
                     },
                     expect: {
-                        outcome: 'error',
-                        reasonCode: 'TIMEOUT',
+                        outcome: 'retry_later',
+                        reasonCode: 'PROVIDER_TIMEOUT',
                         cancelCallStatus: 'not_sent',
                         maxMs: 29_000,
                         passes: ['', 'Y'],
@@ -205,7 +209,7 @@ test.describe.serial(
                             mappedStatus: 'Active',
                         },
                         quote: null,
-                        calls: { quote: 0, cancel: 0 },
+                        calls: { quote: 1, cancel: 0 },
                     },
                 })
             }
@@ -233,13 +237,13 @@ test.describe.serial(
             }
         )
         test(
-            'TC-6.4 — Too little time for the second search is a timeout',
+            'TC-6.4 — Second search is cut off when the budget ends',
             { tag: ['@regression', '@ac-07', '@timing'] },
             async ({ runCancellationCase }) => {
                 test.setTimeout(120_000)
                 await runCancellationCase({
                     id: 'TC-6.4',
-                    title: 'Too little time for the second search is a timeout',
+                    title: 'Second search is cut off when the budget ends',
                     purpose: 'regression',
                     ac: 'AC07',
                     legacy: [],
@@ -247,23 +251,25 @@ test.describe.serial(
                     tmis: {
                         search: {
                             firstPass: slow(10_000, noAgreements()),
-                            secondPass: found(agreement()),
+                            // Cut off at about 17 s, before its own 20 s ceiling.
+                            secondPass: slow(19_000, found(agreement())),
                         },
                     },
                     expect: {
-                        outcome: 'error',
-                        reasonCode: 'TIMEOUT',
+                        outcome: 'retry_later',
+                        reasonCode: 'PROVIDER_TIMEOUT',
                         cancelCallStatus: 'not_sent',
                         maxMs: 29_000,
-                        passes: [''],
+                        passes: ['', 'Y'],
                         contract: null,
                         quote: null,
-                        calls: { search: 1, quote: 0, cancel: 0 },
+                        calls: { search: 2, quote: 0, cancel: 0 },
                     },
                 })
             }
         )
-        // The cancel starts only with its full timeout left, so its timeout always ends first.
+        // About 7.7 s are left: enough to start the cancel, but it is cut off at about 5.7 s, before its
+        // own 7 s ceiling, so the answer still arrives within the budget.
         test(
             'TC-6.5 — Cancel started late still answers within the budget',
             { tag: ['@regression', '@ac-08', '@timing'] },
@@ -277,8 +283,8 @@ test.describe.serial(
                     legacy: [],
                     requires: ['P9'],
                     tmis: {
-                        search: { firstPass: slow(9_000, found(agreement())) },
-                        quote: slow(8_000, quote()),
+                        search: { firstPass: slow(10_000, found(agreement())) },
+                        quote: slow(11_000, quote()),
                         cancel: slow(9_000, cancelAccepted('430008005')),
                     },
                     expect: {
