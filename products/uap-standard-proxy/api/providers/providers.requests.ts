@@ -1,18 +1,18 @@
 import { APIRequestContext } from '@playwright/test'
 import { assertDataChangesAllowed, routeUrl } from '@config'
 import { markCleaned, trackResource } from '@shared/tracking/resource-tracker'
-import { getMapperSnapshots } from '../mappers/mappers.requests'
+import { getMapperSnapshots } from '@products/uap-standard-proxy/api/mappers/mappers.requests'
 import {
     getProviderEndpoints,
     hasProviderEndpoint,
-} from '../provider-endpoints/provider-endpoints.requests'
+} from '@products/uap-standard-proxy/api/provider-endpoints/provider-endpoints.requests'
 import {
     ProviderItem,
     CreateProviderPayload,
     UpdateProviderPayload,
     OnboardProviderPayload,
     OnboardProviderResult,
-} from './providers.types'
+} from '@products/uap-standard-proxy/api/providers/providers.types'
 
 const BASE = routeUrl('uap-standard-proxy.config-api', 'providers')
 

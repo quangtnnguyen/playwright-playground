@@ -8,7 +8,7 @@ import {
     MapperSnapshotItem,
     CreateMapperSnapshotPayload,
     ProxyMapperConfig,
-} from './mappers.types'
+} from '@products/uap-standard-proxy/api/mappers/mappers.types'
 
 const BASE = routeUrl('uap-standard-proxy.config-api', 'mappers')
 

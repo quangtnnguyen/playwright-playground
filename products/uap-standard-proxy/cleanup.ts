@@ -1,4 +1,4 @@
-import type { CleanupStrategy } from '../registry'
+import type { CleanupStrategy } from '@products/registry'
 
 export const uapCleanup: CleanupStrategy = {
     types: {

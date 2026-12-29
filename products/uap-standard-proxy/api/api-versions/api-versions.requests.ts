@@ -5,7 +5,7 @@ import {
     ApiVersionItem,
     CreateApiVersionPayload,
     UpdateApiVersionPayload,
-} from './api-versions.types'
+} from '@products/uap-standard-proxy/api/api-versions/api-versions.types'
 
 const versionsBase = (apiId: string) =>
     routeUrl('uap-standard-proxy.config-api', `api-configs/${apiId}/versions`)

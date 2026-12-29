@@ -5,7 +5,7 @@ import {
     IntegratorItem,
     CreateIntegratorPayload,
     UpdateIntegratorPayload,
-} from './integrators.types'
+} from '@products/uap-standard-proxy/api/integrators/integrators.types'
 
 const BASE = routeUrl('uap-standard-proxy.config-api', 'integrators')
 
