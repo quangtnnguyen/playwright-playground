@@ -7,7 +7,11 @@ import {
     reply,
     type TmisReply,
 } from '@simulator/tmis/replies'
-import { DROP, type CancellationCase, type ExpectedOutcome } from './case-table'
+import {
+    DROP,
+    type CancellationCase,
+    type ExpectedOutcome,
+} from '@tests/cross-product/cr-cancellation/case-table'
 
 export const suiteTags = ['@xr-5512'] as const
 
