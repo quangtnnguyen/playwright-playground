@@ -757,6 +757,20 @@ export const rows: readonly CancellationCase[] = [
         tmis: { cancel: dropped() },
         expect: unknown,
     },
+    {
+        id: 'TC-8.23',
+        title: 'HTTP 504 after a successful search and quote is unknown',
+        purpose: 'regression',
+        ac: 'AC08',
+        legacy: [],
+        tmis: { cancel: httpError(504, 'Synthetic gateway timeout') },
+        expect: {
+            ...unknown,
+            message: '504: Synthetic gateway timeout',
+            quote: { refundDue: '250.00', cancelFee: '25.00' },
+            calls: { search: 1, quote: 1, cancel: 1 },
+        },
+    },
     // AC09 a rejected cancel keeps the quote
     {
         id: 'TC-9.1',

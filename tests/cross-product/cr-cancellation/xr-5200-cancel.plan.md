@@ -213,6 +213,10 @@ Bespoke, `@timing` (about 9 s). **Provider replies:** cancel `slow(9000, cancelA
 
 **Provider replies:** cancel `dropped()`. **Expected:** unknown, one cancel call.
 
+### TC-8.23 — HTTP 504 after a successful search and quote is unknown
+
+**Provider replies:** search and quote as in `happyPath()`; cancel `httpError(504, 'Synthetic gateway timeout')`. **Expected:** HTTP 200 with unknown, message `504: Synthetic gateway timeout`, quote refund `250.00` and fee `25.00`; one search, one quote and one cancel call.
+
 ## 9. A rejected cancel keeps the quote
 
 ### TC-9.1 — Rejected cancel keeps the quote
