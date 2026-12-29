@@ -1,4 +1,4 @@
-import type { Product } from '../registry'
+import type { Product } from '@products/registry'
 
 export const contractsRouting: Product = {
     id: 'contracts-routing',

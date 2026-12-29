@@ -3,7 +3,7 @@ import type {
     CancellationError,
     CancellationErrorTitle,
     CancellationResponse,
-} from './cancellations.types'
+} from '@products/contracts-routing/api/cancellations.types'
 
 /** outcome → reasonCode → cancelCallStatus (XR-5197 table, OpenAPI v1.9). */
 export const OUTCOME_REASONS: Record<

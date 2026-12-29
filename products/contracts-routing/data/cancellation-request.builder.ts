@@ -1,4 +1,4 @@
-import type { CancellationRequest } from '../api/cancellations.types'
+import type { CancellationRequest } from '@products/contracts-routing/api/cancellations.types'
 
 export function cancellationRequest(vin: string): CancellationRequest {
     return {
