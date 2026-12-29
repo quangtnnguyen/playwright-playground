@@ -17,15 +17,15 @@ Every case uses a fresh synthetic VIN and correlation ID and checks the response
 
 ## Covered by other suites
 
-| Rule                                                   | Case                             |
-| ------------------------------------------------------ | -------------------------------- |
-| HTTP 400 error without a code is the text alone        | `xr-5199-quote` TC-4.18          |
-| HTTP 400 with `success: false`, and for T002           | `xr-5199-quote` TC-4.24, TC-4.25 |
-| HTTP 404 with an error                                 | `xr-5199-quote` TC-4.12          |
-| T002 HTTP 400 not inforce is retry tomorrow            | `xr-5199-quote` TC-4.14          |
-| T001 HTTP 400 error 18 Host Response is retry tomorrow | `xr-5199-quote` TC-4.20          |
-| A 4xx that UAP made itself (HTTP 422) is `UAP_ERROR`   | `xr-5199-quote` TC-8.2           |
-| Cancel HTTP 400 with an error is a rejected cancel     | `xr-5512-error-code` TC-1.1      |
+| Rule                                                        | Case                             |
+| ----------------------------------------------------------- | -------------------------------- |
+| HTTP 400 error without a code is the text alone             | `xr-5199-quote` TC-4.18          |
+| HTTP 400 with `success: false`, and for T002                | `xr-5199-quote` TC-4.24, TC-4.25 |
+| HTTP 404 with an error                                      | `xr-5199-quote` TC-4.12          |
+| T002 HTTP 400 not inforce is retry tomorrow                 | `xr-5199-quote` TC-4.14          |
+| T001 HTTP 400 error VPP0018 Host Response is retry tomorrow | `xr-5199-quote` TC-4.20          |
+| A 4xx that UAP made itself (HTTP 422) is `UAP_ERROR`        | `xr-5199-quote` TC-8.2           |
+| Cancel HTTP 400 with an error is a rejected cancel          | `xr-5512-error-code` TC-1.1      |
 
 An error in `contractErrors` is not checked end to end: UAP returns a TMIS 4xx body as TMIS sent it, and TMIS sends `errors`. The service's own tests cover it.
 

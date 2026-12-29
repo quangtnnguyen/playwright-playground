@@ -59,6 +59,8 @@ function uapError(text: string): ExpectedOutcome {
 const CODED_MESSAGE =
     "XR-5512: TMIS's error code comes before its text; legacy expected the message without it"
 
+const HOST_RESPONSE_CODE = `${CODED_MESSAGE}; XR-5199: that code is VPP0018, legacy sent 18`
+
 const retryTomorrow = {
     outcome: 'retry_later',
     reasonCode: 'PROVIDER_QUOTE_RETRY_24_HOURS',
@@ -488,15 +490,15 @@ export const rows: readonly CancellationCase[] = [
     },
     {
         id: 'TC-4.2',
-        title: 'T001 error 18 Host Response is retry tomorrow',
+        title: 'T001 error VPP0018 Host Response is retry tomorrow',
         purpose: 'regression',
         ac: 'AC04',
         legacy: 'XR-5199-AC04-quote-t001-error-18-host-response-is-retry-tomorrow',
-        rewritten: CODED_MESSAGE,
-        tmis: { quote: quoteFailed('18', 'VPP0018: Host Response') },
+        rewritten: HOST_RESPONSE_CODE,
+        tmis: { quote: quoteFailed('VPP0018', 'Host Response') },
         expect: quoteFailure({
             ...retryTomorrow,
-            message: '18: VPP0018: Host Response',
+            message: 'VPP0018: Host Response',
         }),
     },
     {
@@ -530,18 +532,18 @@ export const rows: readonly CancellationCase[] = [
     },
     {
         id: 'TC-4.5',
-        title: 'T002 error 18 is a quote error',
+        title: 'T002 error VPP0018 is a quote error',
         purpose: 'regression',
         ac: 'AC04',
         legacy: 'XR-5199-AC04-quote-t002-error-18-is-a-quote-error',
         request: { providerId: MAZDA_PROVIDER },
         requires: ['P7'],
-        rewritten: CODED_MESSAGE,
-        tmis: { quote: quoteFailed('18', 'VPP0018: Host Response') },
+        rewritten: HOST_RESPONSE_CODE,
+        tmis: { quote: quoteFailed('VPP0018', 'Host Response') },
         expect: quoteFailure({
             outcome: 'error',
             reasonCode: 'PROVIDER_QUOTE_ERROR',
-            message: '18: VPP0018: Host Response',
+            message: 'VPP0018: Host Response',
         }),
     },
     {
@@ -699,18 +701,21 @@ export const rows: readonly CancellationCase[] = [
     },
     {
         id: 'TC-4.16',
-        title: 'T001 error 18 with other text is a quote error',
+        title: 'T001 error VPP0018 with other text is a quote error',
         purpose: 'regression',
         ac: 'AC04',
         legacy: 'XR-5199-AC04-quote-t001-error-18-other-text-is-a-quote-error',
-        rewritten: CODED_MESSAGE,
+        rewritten: HOST_RESPONSE_CODE,
         tmis: {
-            quote: quoteFailed('18', 'Resource access exception has occured.'),
+            quote: quoteFailed(
+                'VPP0018',
+                'Resource access exception has occured.'
+            ),
         },
         expect: quoteFailure({
             outcome: 'error',
             reasonCode: 'PROVIDER_QUOTE_ERROR',
-            message: '18: Resource access exception has occured.',
+            message: 'VPP0018: Resource access exception has occured.',
         }),
     },
     {
@@ -763,19 +768,19 @@ export const rows: readonly CancellationCase[] = [
     },
     {
         id: 'TC-4.20',
-        title: 'T001 HTTP 400 error 18 Host Response is retry tomorrow',
+        title: 'T001 HTTP 400 error VPP0018 Host Response is retry tomorrow',
         purpose: 'regression',
         ac: 'AC04',
         legacy: [],
         tmis: {
             quote: reply(
-                { errors: errorList('18', 'VPP0018: Host Response') },
+                { errors: errorList('VPP0018', 'Host Response') },
                 400
             ),
         },
         expect: quoteFailure({
             ...retryTomorrow,
-            message: '18: VPP0018: Host Response',
+            message: 'VPP0018: Host Response',
         }),
     },
     {
@@ -868,14 +873,14 @@ export const rows: readonly CancellationCase[] = [
     },
     {
         id: 'TC-4.26',
-        title: 'T001 error 18 without quote values is retry tomorrow',
+        title: 'T001 error VPP0018 without quote values is retry tomorrow',
         purpose: 'regression',
         ac: 'AC04',
         legacy: [],
-        tmis: { quote: errorWithoutValues('18', 'VPP0018: Host Response') },
+        tmis: { quote: errorWithoutValues('VPP0018', 'Host Response') },
         expect: quoteFailure({
             ...retryTomorrow,
-            message: '18: VPP0018: Host Response',
+            message: 'VPP0018: Host Response',
         }),
     },
     {
@@ -908,6 +913,18 @@ export const rows: readonly CancellationCase[] = [
             outcome: 'error',
             reasonCode: 'PROVIDER_QUOTE_ERROR',
             message: 'VPP0018: Resource access exception has occured.',
+        }),
+    },
+    {
+        id: 'TC-4.30',
+        title: 'T001 error VPP0018 with a number before Host Response is retry tomorrow',
+        purpose: 'regression',
+        ac: 'AC04',
+        legacy: [],
+        tmis: { quote: quoteFailed('VPP0018', '12345678 Host Response') },
+        expect: quoteFailure({
+            ...retryTomorrow,
+            message: 'VPP0018: 12345678 Host Response',
         }),
     },
     // AC05 a quote with values stays a quote when it also has an errors entry
