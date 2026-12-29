@@ -12,7 +12,6 @@ import {
     createProviderEndpoint,
     createMapperConfig,
     createMapperSnapshot,
-    deleteMapperSnapshot,
     getMapperSnapshots,
     updateMapperConfig,
 } from '@products/uap-standard-proxy/api'
