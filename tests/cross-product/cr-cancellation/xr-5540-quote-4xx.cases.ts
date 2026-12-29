@@ -3,7 +3,7 @@ import {
     MAZDA_PROVIDER,
     type CancellationCase,
     type ExpectedOutcome,
-} from './case-table'
+} from '@tests/cross-product/cr-cancellation/case-table'
 
 export const suiteTags = ['@xr-5540'] as const
 
