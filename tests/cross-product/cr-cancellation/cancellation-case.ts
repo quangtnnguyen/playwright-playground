@@ -34,8 +34,11 @@ import type {
     LocalHook,
     Operation,
     RequestChanges,
-} from './case-table'
-import { knownGaps, type KnownGapId } from './known-gaps'
+} from '@tests/cross-product/cr-cancellation/case-table'
+import {
+    knownGaps,
+    type KnownGapId,
+} from '@tests/cross-product/cr-cancellation/known-gaps'
 
 /** In `request` or `headers`: remove the key. */
 export const DROP = '__drop__' as const

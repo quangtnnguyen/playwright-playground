@@ -5,7 +5,7 @@ import { local } from '@config/environments/local'
 import { validateEnvironment } from '@config/validate'
 import { settings } from '@config'
 import { trackResource } from '@shared/tracking/resource-tracker'
-import globalSetup from '../../global-setup'
+import globalSetup from '@global-setup'
 
 test('surface overrides are isolated and do not change availability', () => {
     const base = {

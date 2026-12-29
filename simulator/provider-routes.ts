@@ -9,7 +9,7 @@ export interface ProviderRoute {
     tokenScope: string
 }
 
-const { PROVIDER_ROUTES } = require('./provider-routes.cjs') as {
+const { PROVIDER_ROUTES } = require('@simulator/provider-routes.cjs') as {
     PROVIDER_ROUTES: ProviderRoute[]
 }
 

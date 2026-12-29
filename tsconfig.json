@@ -14,7 +14,10 @@
             "@shared/*": ["shared/*"],
             "@products/*": ["products/*"],
             "@simulator/*": ["simulator/*"],
-            "@relationships/*": ["relationships/*"]
+            "@relationships/*": ["relationships/*"],
+            "@tests/*": ["tests/*"],
+            "@global-setup": ["global-setup.ts"],
+            "@global-teardown": ["global-teardown.ts"]
         },
         "outDir": "dist",
         "rootDir": ".",

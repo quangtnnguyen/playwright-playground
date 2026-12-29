@@ -5,7 +5,7 @@ import {
     CreateProviderEndpointPayload,
     UpdateProviderEndpointPayload,
     ProviderEndpointQueryParams,
-} from './provider-endpoints.types'
+} from '@products/uap-standard-proxy/api/provider-endpoints/provider-endpoints.types'
 
 /** Build path prefix for nested provider-endpoint routes */
 const versionBase = (apiId: string, apiVersionId: string) =>

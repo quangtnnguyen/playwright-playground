@@ -4,7 +4,7 @@ import {
     assertLocalMongoTarget,
     runLocalMongoScript,
 } from '@shared/cleanup/local-mongo'
-import type { TmisOriginState } from './seed-origins'
+import type { TmisOriginState } from '@products/uap-standard-proxy/seed-origins'
 
 function origin(value: string): string {
     const url = new URL(value)

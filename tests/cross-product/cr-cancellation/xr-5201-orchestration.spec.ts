@@ -11,8 +11,15 @@ import {
     slow,
 } from '@simulator/tmis/replies'
 import type { ScenarioSpec } from '@simulator/tmis/scenarios'
-import { defineCaseTests, test } from './case-table'
-import { rows, sections, suiteTags } from './xr-5201-orchestration.cases'
+import {
+    defineCaseTests,
+    test,
+} from '@tests/cross-product/cr-cancellation/case-table'
+import {
+    rows,
+    sections,
+    suiteTags,
+} from '@tests/cross-product/cr-cancellation/xr-5201-orchestration.cases'
 
 defineCaseTests(sections, rows, suiteTags)
 

@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from 'crypto'
 import { readVar, settings } from '@config'
-import type { ProductId } from '../products/registry'
+import type { ProductId } from '@products/registry'
 
 let counter = 0
 let vinCounter = 0

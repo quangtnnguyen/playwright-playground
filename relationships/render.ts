@@ -1,4 +1,4 @@
-import { relationshipMap } from './map'
+import { relationshipMap } from '@relationships/map'
 
 function cell(value: string): string {
     return value.replace(/\|/g, '\\|').replace(/[\r\n]+/g, ' ')
