@@ -10,8 +10,8 @@ import {
     getTokenRecord,
     tokenCacheKey,
     type TokenCredentials,
-} from './token-manager'
-import { tokenFromBroker } from './token-broker'
+} from '@shared/auth/token-manager'
+import { tokenFromBroker } from '@shared/auth/token-broker'
 
 export type ResolvedIdentity =
     | {

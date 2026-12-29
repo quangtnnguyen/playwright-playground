@@ -2,7 +2,7 @@ import { randomBytes } from 'crypto'
 import { existsSync, mkdirSync, readdirSync, rmdirSync } from 'fs'
 import path from 'path'
 import * as dotenv from 'dotenv'
-import { local } from './environments/local'
+import { local } from '@config/environments/local'
 import {
     surface,
     surfaces,
@@ -10,8 +10,8 @@ import {
     type EnvironmentId,
     type SurfaceBinding,
     type SurfaceId,
-} from '../products/registry'
-import { PROVIDER_ROUTES } from '../simulator/provider-routes'
+} from '@products/registry'
+import { PROVIDER_ROUTES } from '@simulator/provider-routes'
 
 dotenv.config({ quiet: true })
 

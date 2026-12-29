@@ -1,4 +1,4 @@
-import { redactEvidence } from './redact'
+import { redactEvidence } from '@shared/reporting/redact'
 
 export interface FlowAttachmentSink {
     attach(

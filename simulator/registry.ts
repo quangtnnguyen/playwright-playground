@@ -3,10 +3,12 @@ import {
     SimulatorEngine,
     type ProviderProfile,
     type SimulatorConnection,
-} from './engine'
-import { tmisProfile } from './tmis/profile'
+} from '@simulator/engine'
+import { tmisProfile } from '@simulator/tmis/profile'
 
-const { CAPABILITY } = require('./gateway.cjs') as { CAPABILITY: string }
+const { CAPABILITY } = require('@simulator/gateway.cjs') as {
+    CAPABILITY: string
+}
 
 /** Every simulated provider's profile; register a new provider here. */
 export const PROFILES = {

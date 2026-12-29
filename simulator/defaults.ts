@@ -1,4 +1,4 @@
-import type { ProviderRoute } from './provider-routes'
+import type { ProviderRoute } from '@simulator/provider-routes'
 
 /** The one stub shared by every provider: anything not scripted is answered 501. */
 export const FALLBACK_MAPPING_ID = 'c0010000-0000-4000-8000-000000000002'
