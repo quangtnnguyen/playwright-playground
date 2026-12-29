@@ -4,6 +4,14 @@ import playwright from 'eslint-plugin-playwright'
 import globals from 'globals'
 import tseslint from 'typescript-eslint'
 
+// Relative specifiers, and bare ones that only resolve through `baseUrl`.
+const NOT_ALIASED =
+    '^(\\.\\.?(/|$)|(config|fixtures|shared|products|simulator|relationships|tests|global-setup|global-teardown)(/|$))'
+const USE_ALIAS =
+    'Import repository modules through a tsconfig.json `paths` alias.'
+// esquery reads `/` as the end of a regex, so it is written as an escape.
+const SELECTOR_REGEX = `/${NOT_ALIASED.replaceAll('/', '\\u002F')}/`
+
 export default defineConfig(
     globalIgnores([
         '.test-runs/',
@@ -65,6 +73,19 @@ export default defineConfig(
             '@typescript-eslint/no-require-imports': [
                 'error',
                 { allow: ['\\.cjs$'] },
+            ],
+            'no-restricted-imports': [
+                'error',
+                { patterns: [{ regex: NOT_ALIASED, message: USE_ALIAS }] },
+            ],
+            // `no-restricted-imports` sees only `import` and `export ... from`.
+            'no-restricted-syntax': [
+                'error',
+                ...[
+                    `ImportExpression > Literal[value=${SELECTOR_REGEX}]`,
+                    `CallExpression[callee.name='require'] > Literal[value=${SELECTOR_REGEX}]`,
+                    `TSImportType Literal[value=${SELECTOR_REGEX}]`,
+                ].map((selector) => ({ selector, message: USE_ALIAS })),
             ],
         },
     },

@@ -11,7 +11,7 @@ import { test, expect } from '@fixtures'
 import type { FullConfig } from '@playwright/test'
 import { settings } from '@config'
 import { trackResource } from '@shared/tracking/resource-tracker'
-import globalTeardown from '../../global-teardown'
+import globalTeardown from '@global-teardown'
 
 test('teardown writes a per-run script before removing the tracker', async () => {
     const root = mkdtempSync(path.join(os.tmpdir(), 'pwt-teardown-'))
