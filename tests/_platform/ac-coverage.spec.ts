@@ -1,7 +1,7 @@
 import { existsSync, readdirSync, readFileSync } from 'fs'
 import path from 'path'
 import { test, expect } from '@fixtures'
-import type { CancellationCase } from '../cross-product/cr-cancellation/case-table'
+import type { CancellationCase } from '@tests/cross-product/cr-cancellation/case-table'
 
 const directory = path.resolve('tests', 'cross-product', 'cr-cancellation')
 

@@ -18,8 +18,8 @@ import {
     sameBodyProblems,
     TODAY,
     type CancellationCaseFixtures,
-} from '../cross-product/cr-cancellation/cancellation-case'
-import type { CancellationCase } from '../cross-product/cr-cancellation/case-table'
+} from '@tests/cross-product/cr-cancellation/cancellation-case'
+import type { CancellationCase } from '@tests/cross-product/cr-cancellation/case-table'
 import type {
     ProviderSimulator,
     RegisteredScenario,

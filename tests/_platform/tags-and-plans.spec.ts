@@ -4,7 +4,7 @@ import ts from 'typescript'
 import { test, expect } from '@fixtures'
 import { products } from '@products/registry'
 import { flowProducts, relationshipMap } from '@relationships/map'
-import { FLOW_TAGS } from '../cross-product/cr-cancellation/case-table'
+import { FLOW_TAGS } from '@tests/cross-product/cr-cancellation/case-table'
 
 function specFiles(directory: string): string[] {
     if (!existsSync(directory)) return []
