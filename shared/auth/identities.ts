@@ -11,7 +11,7 @@ import {
     tokenCacheKey,
     type TokenCredentials,
 } from '@shared/auth/token-manager'
-import { tokenFromBroker } from '@shared/auth/token-broker'
+import { startTokenBroker, tokenFromBroker } from '@shared/auth/token-broker'
 
 export type ResolvedIdentity =
     | {
@@ -66,6 +66,29 @@ export function requireIdentity(
         }
         annotateAndSkip('missing-identity', resolved.reason)
     }
+}
+
+/** Starts the run's token broker, which issues only for this process's identity configuration. */
+export function startIdentityBroker(): ReturnType<typeof startTokenBroker> {
+    return startTokenBroker(async (id, key) => {
+        const descriptor = identity(id)
+        const resolved = resolveIdentity(id)
+        if (
+            resolved.status !== 'available' ||
+            tokenCacheKey(
+                descriptor,
+                resolved.provider,
+                resolved.credentials
+            ) !== key
+        ) {
+            throw new Error('Identity configuration mismatch')
+        }
+        return getTokenRecord(
+            descriptor,
+            resolved.provider,
+            resolved.credentials
+        )
+    })
 }
 
 export async function authHeaders(

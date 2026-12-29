@@ -24,6 +24,7 @@ For unfamiliar or complex features, research existing open-source projects on Gi
 - `npm run relationships:doc` — regenerate `relationships/README.md` from `relationships/map.ts`.
 - `npx playwright test --project=uap-standard-proxy-api -g "TC-3.1"` — run a case.
 - `npm run lint` / `npm run lint:fix` — ESLint. The Husky pre-commit hook (`.husky/pre-commit`) runs gitleaks, then ESLint and Prettier on staged files.
+- `deslop-please --allow .deslop-please.allow` — check code structure; the allow file lists the accepted findings. Install with `cargo install deslop-please`.
 - `npx tsc --noEmit` — typecheck.
 - `npx prettier --check <changed files>` — check formatting (4 spaces, single quotes, no semicolons).
 
