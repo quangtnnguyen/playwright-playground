@@ -3,7 +3,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'http'
 import type { AddressInfo } from 'net'
 import { runTokenBroker } from '@config'
 import type { IdentityId } from '@products/registry'
-import type { TokenRecord } from './token-manager'
+import type { TokenRecord } from '@shared/auth/token-manager'
 
 type Resolver = (identity: IdentityId, key: string) => Promise<TokenRecord>
 

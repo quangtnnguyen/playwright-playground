@@ -3,18 +3,18 @@ import {
     JSON_TOKEN_MAPPING_ID,
     TOKEN_MAPPING_ID,
     defaultMappings,
-} from './defaults'
+} from '@simulator/tmis/defaults'
 import {
     ECHO_AGREEMENT_NUMBER,
     ECHO_CANCEL_DATE,
     EXACT_PATTERN,
     VIN_FROM_SCENARIO,
     type TmisReply,
-} from './replies'
-import type { TmisScenario } from './scenarios'
-import type { MappingSpec, ProviderProfile } from '../engine'
-import { assertVin } from '../engine'
-import { providerRoute } from '../provider-routes'
+} from '@simulator/tmis/replies'
+import type { TmisScenario } from '@simulator/tmis/scenarios'
+import type { MappingSpec, ProviderProfile } from '@simulator/engine'
+import { assertVin } from '@simulator/engine'
+import { providerRoute } from '@simulator/provider-routes'
 
 const SCENARIO_PRIORITY = 10
 

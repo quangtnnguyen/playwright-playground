@@ -10,7 +10,7 @@ import {
     relationshipApplies,
     relationshipMap,
     type Relationship,
-} from './map'
+} from '@relationships/map'
 
 export function applies(
     relation: Relationship,
