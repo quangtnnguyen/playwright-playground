@@ -1,6 +1,13 @@
 import { expect } from '@fixtures'
-import { defineCaseTests, test } from './case-table'
-import { rows, sections, suiteTags } from './xr-5199-quote.cases'
+import {
+    defineCaseTests,
+    test,
+} from '@tests/cross-product/cr-cancellation/case-table'
+import {
+    rows,
+    sections,
+    suiteTags,
+} from '@tests/cross-product/cr-cancellation/xr-5199-quote.cases'
 
 defineCaseTests(sections, rows, suiteTags)
 
@@ -31,7 +38,7 @@ test.describe(
                 await flowPreflight('cr-cancellation')
                 await liveRouteProbe()
                 await requireCasePrerequisite('P8', { tokenFault: true })
-                let served = 0
+                let served: number
                 await tmisSimulator.setTokenFault(503)
                 try {
                     await runCancellationCase({

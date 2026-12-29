@@ -20,8 +20,8 @@ import {
     signInRole,
     uiSessionPath,
 } from '@shared/auth/ui-session'
-import globalTeardown from '../../global-teardown'
-import globalSetup from '../../global-setup'
+import globalTeardown from '@global-teardown'
+import globalSetup from '@global-setup'
 
 function syntheticUiEnvironment() {
     return {

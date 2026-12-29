@@ -1,8 +1,8 @@
 import { existsSync, readdirSync, readFileSync } from 'fs'
 import path from 'path'
 import { test, expect } from '@fixtures'
-import type { CancellationCase } from '../cross-product/cr-cancellation/case-table'
-import { knownGaps } from '../cross-product/cr-cancellation/known-gaps'
+import type { CancellationCase } from '@tests/cross-product/cr-cancellation/case-table'
+import { knownGaps } from '@tests/cross-product/cr-cancellation/known-gaps'
 
 const directory = path.resolve('tests', 'cross-product', 'cr-cancellation')
 const TICKETS = ['XR-5197', 'XR-5198', 'XR-5199', 'XR-5200', 'XR-5201']

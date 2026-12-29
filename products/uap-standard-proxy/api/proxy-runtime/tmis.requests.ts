@@ -1,6 +1,6 @@
 import type { APIRequestContext, APIResponse } from '@playwright/test'
 import { routeUrl } from '@config'
-import type { TmisSearchRequest } from './tmis.types'
+import type { TmisSearchRequest } from '@products/uap-standard-proxy/api/proxy-runtime/tmis.types'
 
 export async function searchTmis(
     context: APIRequestContext,

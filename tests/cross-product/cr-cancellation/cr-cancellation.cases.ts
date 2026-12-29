@@ -5,7 +5,10 @@ import {
     httpError,
     refund,
 } from '@simulator/tmis/replies'
-import { CASE_VIN, type CancellationCase } from './case-table'
+import {
+    CASE_VIN,
+    type CancellationCase,
+} from '@tests/cross-product/cr-cancellation/case-table'
 
 export const suiteTags = [] as const
 

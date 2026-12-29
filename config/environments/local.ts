@@ -1,4 +1,4 @@
-import type { Environment } from '../../products/registry'
+import type { Environment } from '@products/registry'
 
 export const local: Environment = {
     id: 'local',

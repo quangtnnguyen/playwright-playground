@@ -2,8 +2,8 @@ import {
     fallbackMapping,
     FALLBACK_MAPPING_ID,
     tokenMappings,
-} from '../defaults'
-import { providerRoute } from '../provider-routes'
+} from '@simulator/defaults'
+import { providerRoute } from '@simulator/provider-routes'
 
 export { FALLBACK_MAPPING_ID }
 export const TOKEN_MAPPING_ID = 'c0010000-0000-4000-8000-000000000001'

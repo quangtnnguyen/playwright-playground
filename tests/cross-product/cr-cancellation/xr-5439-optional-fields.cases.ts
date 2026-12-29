@@ -6,7 +6,7 @@ import {
     type CaseVariant,
     type Drop,
     type RequestChanges,
-} from './case-table'
+} from '@tests/cross-product/cr-cancellation/case-table'
 
 export const suiteTags = ['@xr-5439'] as const
 

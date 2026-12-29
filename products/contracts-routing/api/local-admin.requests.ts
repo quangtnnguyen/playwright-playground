@@ -1,6 +1,6 @@
 import type { APIRequestContext } from '@playwright/test'
 import { routeUrl } from '@config'
-import type { LocalLogEntry } from './cancellations.types'
+import type { LocalLogEntry } from '@products/contracts-routing/api/cancellations.types'
 
 export interface LocalConfigSummary {
     table: string
