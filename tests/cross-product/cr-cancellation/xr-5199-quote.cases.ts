@@ -218,10 +218,19 @@ export const rows: readonly CancellationCase[] = [
         expect: {
             outcome: 'not_cancelled',
             reasonCode: 'ALREADY_CANCELLED',
+            cancelCallStatus: 'not_sent',
+            message: null,
             calls: { quote: 0, cancel: 0 },
             quote: null,
-            contract: { providerCancelDate: null },
+            contract: {
+                providerCancelDate: null,
+                resolutionCode: 'Cancelled',
+                resolutionDescription:
+                    "Contract cancelled in provider's system. TMIS gave no refund or fee.",
+            },
         },
+        rewritten:
+            'XR-5550: a cancelled agreement with no refund and no fee says so in its description',
     },
     {
         id: 'TC-1.7',
@@ -960,7 +969,11 @@ export const rows: readonly CancellationCase[] = [
         ac: 'AC08',
         legacy: 'XR-5199-AC08-quote-uap-made-error-is-uap-error',
         tmis: { quote: raw('<html>not json</html>') },
-        expect: uapError('Error while evaluating JQ expression'),
+        expect: {
+            ...uapError('Error while evaluating JQ expression'),
+            contract: { resolutionDescription: 'Active' },
+            quote: null,
+        },
     },
     {
         id: 'TC-8.2',
