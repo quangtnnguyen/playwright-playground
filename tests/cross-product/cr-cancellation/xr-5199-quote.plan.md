@@ -40,7 +40,7 @@ Every case uses a fresh synthetic VIN and correlation ID and checks the response
 
 ### TC-1.6 — Already cancelled without details leaves them null
 
-**Provider replies:** search agreement Cancelled without details. **Expected:** `ALREADY_CANCELLED`, no quote or cancel call; quote null, provider cancel date null.
+**Provider replies:** search agreement Cancelled without details. **Expected:** `ALREADY_CANCELLED`, `not_sent`, message null, no quote or cancel call; quote null, provider cancel date null, resolution code `Cancelled`, resolution description `Contract cancelled in provider's system. TMIS gave no refund or fee.` (XR-5550; an older build returns `Cancelled`).
 
 ### TC-1.7 — Rejected status is not active
 
@@ -266,7 +266,7 @@ No separate cases: the T002 cases in section 4 send the Mazda provider and rely 
 
 ### TC-8.1 — UAP-made error is UAP_ERROR
 
-**Provider replies:** quote `raw('<html>not json</html>')`: UAP's response transformer fails. **Expected:** quote failure, `error`, `UAP_ERROR`, with UAP's text `Error while evaluating JQ expression` in the message.
+**Provider replies:** quote `raw('<html>not json</html>')`: UAP's response transformer fails. **Expected:** quote failure, `error`, `UAP_ERROR`, with UAP's text `Error while evaluating JQ expression` in the message, resolution description `Active` and quote null.
 
 ### TC-8.2 — Quote that fails UAP's response check is UAP_ERROR
 

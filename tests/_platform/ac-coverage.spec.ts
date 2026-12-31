@@ -17,6 +17,7 @@ const CRITERIA: Record<string, number> = {
     'XR-5490': 3,
     'XR-5512': 6,
     'XR-5540': 7,
+    'XR-5550': 5,
 }
 const WITH_CASES = [
     'covered',
